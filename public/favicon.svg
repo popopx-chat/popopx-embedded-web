@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="POPOPX Embedded">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7D7AFF"/>
+      <stop offset="0.55" stop-color="#5856D6"/>
+      <stop offset="1" stop-color="#3B39A3"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.35"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="17" fill="url(#g)"/>
+  <rect x="1" y="1" width="62" height="62" rx="16" fill="none" stroke="#ffffff" stroke-opacity="0.28"/>
+  <rect width="64" height="34" rx="17" fill="url(#sheen)"/>
+  <g fill="none" stroke="#F1F0FF" stroke-width="2.1" stroke-linecap="round">
+    <path d="M32 19.5v9.2"/>
+    <path d="M30.4 29.6 20.2 40.4"/>
+    <path d="M33.6 29.6 43.8 40.4"/>
+  </g>
+  <circle cx="32" cy="17" r="4.2" fill="#F4F3FF"/>
+  <circle cx="19" cy="42" r="4.2" fill="#F4F3FF"/>
+  <circle cx="45" cy="42" r="4.2" fill="#F4F3FF"/>
+  <circle cx="32" cy="32" r="2.2" fill="#45E0A0"/>
+  <circle cx="45" cy="42" r="1.7" fill="#45E0A0"/>
+</svg>
