@@ -240,7 +240,7 @@ export function Pecs() {
                   </div>
                   <div className="mt-5 flex items-center gap-2 border-t border-white/[0.06] pt-4 font-mono text-[9px] uppercase tracking-[0.12em] text-white/30">
                     <LayersIcon size={12} />
-                    PECS v1.1 · C11 ABI
+                    PECS v1.2 · C11 ABI
                   </div>
                 </div>
               </div>

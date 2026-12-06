@@ -16,10 +16,10 @@ A bilingual (English / 简体中文) product portal and documentation center cov
 
 - **Three roles, not three tiers** — owner identity wallet → **optional** local Edge relay → device nodes, with an interactive topology for Direct D2D, relay forwarding and phone-signed authorization. The Edge is never a trust anchor.
 - **Capabilities & comparison** — Ed25519 identity, `Noise_XX_25519_ChaChaPoly_SHA256` sessions, PC credentials, signed CRLs, 34-byte D2D frames and a 64-frame replay window; direct device-to-device links (Wi-Fi / BLE / UART / CAN), bounded 8 KiB RX ring, no cloud requirement.
-- **PECS v1.1** — Core vs Core+Router build shapes, the frozen 34-byte frame, 32/80/48-byte Noise messages, 97-byte identity bind, PC credential, PR revocation list, pairing offer, layered architecture and a silicon status matrix.
+- **PECS v1.2** — Core vs Core+Router build shapes, the frozen 34-byte frame, 32/80/48-byte Noise messages, 97-byte identity bind, PC credential, PR revocation list, pairing offer, session deadlines and rekey, multi-publisher OTA with progress callbacks, route adverts, layered architecture and a silicon status matrix.
 - **Hardware examples** — in-tree, CI-built firmware for ESP32-S3 (ESP-IDF), STM32F407/H563 (CMSIS), nRF52840 (Zephyr) and RP2040 (Pico SDK), plus a Direct D2D seal/open example and an interactive PECS budget generator.
 - **Quickstart & provisioning demo** — the five-step `popopx.h` flow (init, pair, connect, publish, poll), ESP-IDF / STM32 / Zephyr build guides, and a **real in-browser Ed25519 demo**: a 0xB8 pairing offer and a binary PC credential are signed with Web Crypto, verified against issuer, subject, possession and validity-window checks, then tampered or expired on demand. Keys never leave the tab.
-- **Documentation center** — five chapters: architecture whitepaper, PECS v1.1 wire format, C API and integration, security model and storage, benchmarks and platform notes.
+- **Documentation center** — six chapters: architecture whitepaper, PECS v1.2 wire format, C API and integration, security model and storage, the mobile profile (BLE GATT / UART pairing and revocation with POPOPX Chat), benchmarks and platform notes.
 
 ### Stack
 
@@ -117,10 +117,10 @@ The **POPOPX Embedded SDK** is licensed **MIT** (see the [SDK repository](https:
 
 - **三种角色，而非三个层级** — 所有者身份钱包 → **可选**本地 Edge 中继 → 设备节点；交互式拓扑覆盖 Direct D2D、中继转发与手机签名授权。Edge 永远不是信任锚。
 - **核心优势与对比矩阵** — Ed25519 身份、`Noise_XX_25519_ChaChaPoly_SHA256` 会话、PC 凭证、签名 CRL、34 字节 D2D 帧与 64 帧重放窗口；Wi-Fi / BLE / UART / CAN 设备直连、8 KiB 有界接收环、不依赖云端。
-- **PECS v1.1** — Core 与 Core+Router 两种构建形态、冻结的 34 字节帧、32/80/48 字节 Noise 消息、97 字节身份 bind、PC 凭证、PR 撤销列表、配对 offer、分层架构与芯片状态矩阵。
+- **PECS v1.2** — Core 与 Core+Router 两种构建形态、冻结的 34 字节帧、32/80/48 字节 Noise 消息、97 字节身份 bind、PC 凭证、PR 撤销列表、配对 offer、会话期限与 rekey、带进度回调的多发布者 OTA、路由通告、分层架构与芯片状态矩阵。
 - **实战硬件样例** — 仓库内、由 CI 构建的 ESP32-S3（ESP-IDF）、STM32F407/H563（CMSIS）、nRF52840（Zephyr）与 RP2040（Pico SDK）固件示例，附 Direct D2D 密封/解封示例与交互式 PECS 预算生成器。
 - **快速接入与配对授权演示** — `popopx.h` 五步流程（init、pair、connect、publish、poll）、ESP-IDF / STM32 / Zephyr 构建指南，以及**真实运行的浏览器内 Ed25519 演示**：Web Crypto 签名 0xB8 配对 offer 与二进制 PC 凭证，执行签发者、subject、持有性与有效期四项校验，并可现场篡改或过期。私钥始终只存在于当前标签页。
-- **文档中心** — 五章：架构白皮书、PECS v1.1 线格式、C API 与集成、安全模型与存储、基准与平台说明。
+- **文档中心** — 六章：架构白皮书、PECS v1.2 线格式、C API 与集成、安全模型与存储、移动端档案（与 POPOPX Chat 的 BLE GATT / UART 配对与撤销闭环）、基准与平台说明。
 
 ### 技术栈
 
@@ -145,7 +145,7 @@ npm run preview    # 本地预览构建产物 http://localhost:4173
 ```text
 src/components/   # 导航、Hero、拓扑、优势/对比、PECS、样例/裁剪器、
                   # 快速接入、配对演示、文档阅读器、页脚、代码块、图标、UI 原语
-src/content/      # 中英文案、五章双语文档、共享代码语料与类型契约
+src/content/      # 中英文案、六章双语文档、共享代码语料与类型契约
 src/i18n.tsx      # 语言上下文：无刷新切换、<html lang> / 标题 / 描述同步
 public/           # favicon、og.png、robots.txt、sitemap.xml、CNAME、_redirects
 ```

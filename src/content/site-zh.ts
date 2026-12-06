@@ -6,7 +6,7 @@ type SiteWithoutChapters = Omit<SiteContent, "docs"> & {
 
 export const siteZh: SiteWithoutChapters = {
   meta: {
-    title: "POPOPX Embedded — PECS v1.1 嵌入式身份与设备直连安全网络 SDK",
+    title: "POPOPX Embedded — PECS v1.2 嵌入式身份与设备直连安全网络 SDK",
     description:
       "MIT 许可的 C11 嵌入式身份与安全网络 SDK：每台设备持有 Ed25519 身份，Noise_XX_25519_ChaChaPoly_SHA256 会话，34 字节 D2D 帧头，手机签发凭据与 CRL，无需云服务。",
   },
@@ -70,7 +70,7 @@ export const siteZh: SiteWithoutChapters = {
     skipToContent: "跳到正文",
   },
   hero: {
-    badge: "PECS v1.1 · MIT 许可 · 永久免费",
+    badge: "PECS v1.2 · MIT 许可 · 永久免费",
     titleLine1: "嵌入式身份。",
     titleLine2: "设备直连",
     titleAccent: "安全网络。",
@@ -106,7 +106,7 @@ export const siteZh: SiteWithoutChapters = {
       },
     ],
     passport: {
-      label: "节点护照 · PECS v1.1",
+      label: "节点护照 · PECS v1.2",
       chip: "Ed25519",
       serialCaption: "设备 ID",
       serial: "POPX-7F2C-9A31-B4E8-D05C",
@@ -621,7 +621,7 @@ export const siteZh: SiteWithoutChapters = {
         id: "conformance",
         label: "公开线格式契约",
         values: {
-          popopx: { kind: "yes", text: "PECS v1.1 · 尺寸冻结" },
+          popopx: { kind: "yes", text: "PECS v1.2 · 尺寸冻结" },
           "esp-mqtt": { kind: "text", text: "MQTT 3.1.1 / 5.0" },
           aws: { kind: "text", text: "AWS 协议" },
           tb: { kind: "text", text: "平台 API" },
@@ -639,9 +639,9 @@ export const siteZh: SiteWithoutChapters = {
     moreLabel: "PECS 定义可度量的部分。",
   },
   pecs: {
-    eyebrow: "POPOPX EMBEDDED 兼容标准 · v1.1",
+    eyebrow: "POPOPX EMBEDDED 兼容标准 · v1.2",
     title: "一份线格式契约，两种构建形态。",
-    lead: "PECS v1.1 把头文件中的帧、握手、凭据、CRL 与配对格式冻结。“兼容”指线上字节一致，而不是一个 Logo 计划。",
+    lead: "PECS v1.2 把头文件中的帧、握手、凭据、CRL 与配对格式保持冻结，并在其上增加期限、rekey、多发布者 OTA 与路由通告控制流。“兼容”指线上字节一致，而不是一个 Logo 计划。",
     tiersLabel: "你链接什么",
     tiers: [
       {
@@ -837,7 +837,7 @@ export const siteZh: SiteWithoutChapters = {
       },
     ],
     footnote:
-      "PECS 是头文件中的线格式规范，不是认证机构。*Flash 数字为 v1.0 Cortex-M4 -Os 的 Core（19,131 B）与 Core+Router（约 28 KiB）测量；v1.1 新增凭据、CRL、配对与存储模块，请在目标板上复测。",
+      "PECS 是头文件中的线格式规范，不是认证机构。*Flash 数字为 v1.0 Cortex-M4 -Os 的 Core（19,131 B）与 Core+Router（约 28 KiB）测量；v1.1 新增了凭据、CRL、配对与存储模块，v1.2 又加入会话期限、rekey、多发布者 OTA 与路由通告，请在目标板上复测。",
     cta: "打开 PECS 参考",
   },
   trust: {
@@ -906,7 +906,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     benchmarks: {
       title: "实测，并明确空白",
       tag: "基准",
-      body: "主机数字来自 SDK 使用的同一份密码学核心。MCU 代码尺寸是 v1.0 Core 的实测值；v1.1 增加了模块。MCU 延迟不做编造——请在目标板上实测。",
+      body: "主机数字来自 SDK 使用的同一份密码学核心。MCU 代码尺寸是 v1.0 Core 的实测值；v1.1 与 v1.2 的模块叠加在其上。MCU 延迟不做编造——请在目标板上实测。",
       columns: ["平台", "CPU", "构建", "Noise + 绑定", "AEAD 966 B", "Core 代码", "会话 RAM"],
       rows: [
         {
@@ -964,7 +964,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ram: "520 B/会话",
         },
       ],
-      note: "主机握手 = 3 条 Noise 消息 + 双方 97 字节绑定。AEAD = 对 966 字节明文执行 seal + open。Core 代码为 v1.0 arm-none-eabi-gcc -Os，未包含 v1.1 的凭据/CRL/配对/存储模块；Router 加默认 8 KiB 接收环在 Cortex-M4 上实测 8,504 B。集成后请按基准章节的方法复测。",
+      note: "主机握手 = 3 条 Noise 消息 + 双方 97 字节绑定。AEAD = 对 966 字节明文执行 seal + open。Core 代码为 v1.0 arm-none-eabi-gcc -Os，未包含 v1.1 的凭据/CRL/配对/存储模块与 v1.2 的期限、rekey、OTA 与路由新增；Router 加默认 8 KiB 接收环在 Cortex-M4 上实测 8,504 B。集成后请按基准章节的方法复测。",
     },
     footnote:
       "本页没有任何基准数字构成目标板保证。仓库测试与基准方法才是事实来源；请用你的编译器、优化等级与密码学后端重跑。",
@@ -972,7 +972,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
   examples: {
     eyebrow: "真实硬件，不是幻灯片",
     title: "从传感器到网关，使用真实 SDK 调用。",
-    lead: "四个由 CI 构建的固件示例，外加一个底层 D2D 演示，全部基于 v1.1 头文件。四个板级标签页与仓库文件一致；D2D 演示是节选示意。",
+    lead: "四个由 CI 构建的固件示例，外加一个底层 D2D 演示，全部基于 v1.2 头文件。四个板级标签页与仓库文件一致；D2D 演示是节选示意。",
     tabLabel: "选择构建",
     fileLabel: "文件",
     items: {
@@ -999,7 +999,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         title: "CMSIS 参考与凭据流程",
         subtitle: "STM32F407 / H563 · arm-none-eabi-gcc",
         description:
-          "无厂商 HAL 的 CMake 构建。示例初始化板级 PAL、生成身份、签发演示 PC 凭据并验证——使用与 v1.1 头文件一致的五参数签名。",
+          "无厂商 HAL 的 CMake 构建。示例初始化板级 PAL、生成身份、签发演示 PC 凭据并验证——使用与 v1.2 头文件一致的五参数签名。",
         meta: [
           { k: "构建", v: "CMake + 固定 CMSIS" },
           { k: "板卡", v: "F407 · H563" },
@@ -1335,7 +1335,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         signature: "签名",
       },
       copy: "复制",
-      note: "POPOPX_AUTHORIZATION 是演示中钱包侧使用的排序 JSON 授权记录；在 PECS v1.1 线格式上，同一把机主密钥还会签署二进制 PC 凭证与 PR CRL。Ed25519 运算为真实 Web Crypto；摄像头、BLE/UART 传输与 OTA 下发为模拟。",
+      note: "POPOPX_AUTHORIZATION 是演示中钱包侧使用的排序 JSON 授权记录；在 PECS v1.2 线格式上，同一把机主密钥还会签署二进制 PC 凭证与 PR CRL。Ed25519 运算为真实 Web Crypto；摄像头、BLE/UART 传输与 OTA 下发为模拟。",
       unsupported:
         "当前浏览器未开放 Web Crypto Ed25519，请使用最新版 Chrome、Edge、Firefox 或 Safari。",
     },
@@ -1345,7 +1345,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
   docs: {
     eyebrow: "文档",
     title: "完整设计，连同所有配置项。",
-    lead: "架构、PECS v1.1 线格式契约、C API、存储与吊销指南，以及实测基准。中英双语，随 SDK 版本更新。",
+    lead: "架构、PECS v1.2 线格式契约、C API、存储与吊销指南，以及实测基准。中英双语，随 SDK 版本更新。",
     sidebarLabel: "章节",
     searchPlaceholder: "搜索章节…",
     noResults: "没有匹配的章节。",
@@ -1360,7 +1360,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     chapterLabel: "章节",
     tocEmpty: "本章没有分节。",
     mobileSelect: "选择章节",
-    note: "文档对应 PECS v1.1 / SDK 1.1.0。线格式尺寸由 static_assert 约束；示例目标均在 CI 中构建。",
+    note: "文档对应 PECS v1.2 / SDK 1.2.0。线格式尺寸由 static_assert 约束；示例目标均在 CI 中构建。",
   },
   footer: {
     tagline:

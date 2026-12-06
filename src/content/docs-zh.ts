@@ -146,9 +146,9 @@ popopx_credential_issue(&owner, &cred, cred_buf, sizeof(cred_buf),
   {
     id: "pecs",
     number: "02",
-    title: "PECS v1.1 线格式",
-    subtitle: "帧、Noise 消息、凭证、CRL 与配对 URI。",
-    readTime: "12 分钟",
+    title: "PECS v1.2 线格式",
+    subtitle: "帧、Noise 消息、控制载荷、凭证、CRL 与配对 URI。",
+    readTime: "13 分钟",
     updated: "2026-12-06",
     blocks: [
       {
@@ -164,7 +164,7 @@ popopx_credential_issue(&owner, &cred, cred_buf, sizeof(cred_buf),
           ["1", "1", "magic 'X'", "ASCII 0x58"],
           ["2", "1", "version", "1"],
           ["3", "1", "type", "1 = DATA，2 = CONTROL"],
-          ["4", "1", "flags", "bit0 = ENCRYPTED"],
+          ["4", "1", "flags", "bit0 = ENCRYPTED；bit1 = REKEY（v1.2）"],
           ["5", "1", "ttl", "由中继递减"],
           ["6", "2", "reserved", "必须为 0"],
           ["8", "8", "src", "源节点 ID"],
@@ -213,7 +213,29 @@ int popopx_d2d_parse(popopx_d2d_frame *frame,
           ["`PECS_MAX_LINKS`", "4", "路由器链路回调"],
           ["`PECS_RX_QUEUE_BYTES`", "8192", "路由器接收环形缓冲"],
           ["`PECS_MAX_TTL`", "16", "初始跳数预算"],
+          ["`PECS_BCAST_DEDUP_SLOTS`", "16", "广播去重槽位"],
+          ["`PECS_ROUTE_ADVERTISE_MS`", "30000", "路由通告节奏；0 关闭"],
+          ["`PECS_OTA_MAX_PUBLISHERS`", "4", "每次 OTA begin 固定的发布者公钥数"],
+          ["`PECS_REKEY_TOMBSTONE_FRAMES`", "16", "切换后容忍的旧密钥帧数"],
+          ["`PECS_QUEUE_OVERFLOW_POLICY`", "DROP_NEWEST", "路由器接收环；DROP_OLDEST 仅限单线程"],
         ],
+      },
+      { type: "h2", text: "v1.2 控制载荷" },
+      {
+        type: "p",
+        text: "v1.2 扩展了 CONTROL 帧，34 字节头与 DATA 路径保持不变。载荷以类型字节开始：",
+      },
+      {
+        type: "list",
+        items: [
+          "`POPOPX_CTRL_HANDSHAKE`（0x01）与 `POPOPX_CTRL_CREDENTIAL`（0x02）承载高层句柄的握手与凭证交换。",
+          "`POPOPX_CTRL_REKEY`（0x03）开始并结束一轮 rekey；帧本身置 `PECS_FRAME_FLAG_REKEY`（0x02）。",
+          "`PECS_CTRL_ROUTE_ADVERTISE`（82，ASCII “R”）是路由通告：版本 1、计数字节，然后是 9 字节条目——目的节点 ID（u64 LE）与度量（u8）。条目 0 永远是发送者自身、度量为 0，邻居无需额外查表即可学到第一跳。",
+        ],
+      },
+      {
+        type: "p",
+        text: "通告以广播 CONTROL 帧在每个链路上发出，频率不超过 `PECS_ROUTE_ADVERTISE_MS` 一次；重广播帧按 `PECS_BCAST_DEDUP_SLOTS` 个槽位去重。rekey 一旦切换立即生效；旧密钥封装的帧在每个方向上最多被接受 `PECS_REKEY_TOMBSTONE_FRAMES` 帧，随后会话 fail closed。",
       },
       { type: "h2", text: "Noise 握手" },
       {
@@ -273,7 +295,7 @@ if (rc == POPOPX_OK) {
       {
         type: "list",
         items: [
-          "信任锚是强制的。传 NULL 会被拒绝；v1.1 不允许关闭校验。",
+          "信任锚是强制的。传 NULL 会被拒绝；校验不可关闭。",
           "自签发凭证只有在 issuer、subject 与 anchor 为同一密钥时才被接受。",
           "有效能力是凭证能力位经本地策略掩码过滤后的结果。",
           "委托必须衰减：子凭证由父 subject 签名，能力是父集子集，有效期落在父窗口内。",
@@ -344,7 +366,7 @@ if (rc == POPOPX_OK) {
     number: "03",
     title: "C API 与集成",
     subtitle: "高层 popopx.h 流程与低层 PECS 入口点。",
-    readTime: "11 分钟",
+    readTime: "16 分钟",
     updated: "2026-12-06",
     blocks: [
       {
@@ -363,6 +385,9 @@ if (rc == POPOPX_OK) {
           ["`popopx/pecs_credential.h`", "PC 凭证签发、验证与委托"],
           ["`popopx/pecs_revocation.h`", "PR 列表签名、验证、存储与加载"],
           ["`popopx/pecs_pairing.h`", "0xB8 offer 与 URI 交换"],
+          ["`popopx/pecs_ota.h`", "PXFW 信封、流式验证器、发布者固定"],
+          ["`popopx/pecs_ringbuf.h`", "无锁 SPSC 环形缓冲与溢出策略"],
+          ["`popopx/transport.h`", "单函数传输适配器与 BLE GATT 契约"],
           ["`popopx/secure_storage.h`", "`popopx_storage` 与 `popopx_signer` 接口"],
         ],
       },
@@ -410,6 +435,10 @@ int node_start(const popopx_transport *transport,
         ],
       },
       {
+        type: "p",
+        text: "v1.2 给 `popopx_config` 增加两个时间钩子：墙上时钟（`time()`，Unix 秒）与单调毫秒时钟（`time_ms()`）。`session_timeout_ms` 只能与 `time_ms()` 一起设置；缺少时钟时 `popopx_init` 返回 `POPOPX_ERR_TIME`，`fail_closed` 缺少存储或信任锚时返回 `POPOPX_ERR_NOTFOUND`。",
+      },
+      {
         type: "code",
         lang: "c",
         title: "配对与连接",
@@ -437,7 +466,7 @@ int node_connect(const uint8_t peer_pub[32])
         type: "callout",
         tone: "warn",
         title: "不要臆造安全存储类型",
-        text: "v1.1 为数据块提供 `popopx_storage`，为签名提供 `popopx_signer`。`popopx_identity_storage_t` 是本网站展示的应用自带适配器形状，不是 SDK 导出的符号。请在板级层实现 load/persist/wipe。",
+        text: "SDK 为数据块提供 `popopx_storage`，为签名提供 `popopx_signer`。`popopx_identity_storage_t` 是本网站展示的应用自带适配器形状，不是 SDK 导出的符号。请在板级层实现 load/persist/wipe。",
       },
       { type: "h2", text: "低层 D2D 路径" },
       {
@@ -474,6 +503,131 @@ popopx_router_handle(&router, -1, frame, PECS_D2D_HEADER_SIZE + ct_len);`,
           "`popopx_router_poll` 取出一个发给本节点或广播的完整帧。",
         ],
       },
+      { type: "h2", text: "v1.2 会话期限与统计" },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/pecs_session.h",
+        code: `void popopx_session_set_timeout(popopx_session *s, uint32_t timeout_ms,
+                                uint64_t now_ms);
+int  popopx_session_tick(popopx_session *s, uint64_t now_ms);
+void popopx_session_poison(popopx_session *s);
+int  popopx_session_poisoned(const popopx_session *s);
+
+typedef struct popopx_session_stats {
+    uint32_t tx_frames;
+    uint32_t rx_frames;
+    uint32_t replay_rejects;
+    uint32_t auth_rejects;
+    uint32_t timeouts;
+    uint32_t poisons;
+    uint32_t rekeys;
+    uint32_t rekey_stragglers;
+} popopx_session_stats;
+
+void popopx_session_get_stats(const popopx_session *s,
+                              popopx_session_stats *out);`,
+      },
+      {
+        type: "list",
+        items: [
+          "在 `popopx_session_init` 之后武装期限；对端 bind 验证通过前，每一次成功的握手步骤都会刷新它。在你的周期上下文中调用 `popopx_session_tick`：期限耗尽会毒化会话并返回 `POPOPX_ERR_TIMEOUT`。",
+          "`popopx_session_poison` 清零全部密钥材料，把阶段留在 `FAILED`，且幂等；`popopx_session_poisoned` 报告状态，之后的 seal/open/read/write 返回 `POPOPX_ERR_STATE`。",
+          "计数器在整个会话生命周期内累计，用 `popopx_session_get_stats` 拷出；`rekey_stragglers` 统计切换后仍被接受的旧密钥帧。",
+        ],
+      },
+      { type: "h2", text: "v1.2 rekey" },
+      {
+        type: "p",
+        text: "rekey 轮次让会话在双方换用新密钥时保持在线。只有 Noise 发起方可以启动。",
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/pecs_session.h 与 popopx.h",
+        code: `int popopx_session_rekey_seal_start(popopx_session *s, const uint8_t *aad,
+                                    size_t aad_len, uint8_t *out,
+                                    size_t cap, size_t *out_len,
+                                    uint64_t *seq);
+int popopx_session_rekey_respond(popopx_session *s, uint64_t seq,
+                                 const uint8_t *start_aad, size_t start_aad_len,
+                                 const uint8_t *reply_aad, size_t reply_aad_len,
+                                 const uint8_t *in, size_t in_len,
+                                 uint8_t *out, size_t cap, size_t *out_len,
+                                 uint64_t *reply_seq);
+int popopx_session_rekey_commit(popopx_session *s);
+int popopx_session_rekey_finish(popopx_session *s, uint64_t seq,
+                                const uint8_t *aad, size_t aad_len,
+                                const uint8_t *in, size_t in_len);
+int popopx_session_rekey_abort(popopx_session *s);
+
+int popopx_rekey(popopx *h);   /* 每个 ACTIVE 发起方槽位各一轮 */`,
+      },
+      {
+        type: "list",
+        items: [
+          "发起方用旧发送密钥封装一个新的 32 字节盐。响应方回复自己的盐加 `SHA-256(发起方盐)`，并在回复发出后才提交。",
+          "发起方解封回复，以常数时间比较回显（`popopx_ct_compare`），再用 `popopx_session_rekey_finish` 安装新密钥；`popopx_session_rekey_abort` 放弃本轮并保留旧密钥，不毒化会话。",
+          "本轮走正常重放窗口：AEAD 序列号取外层头的 `seq`，AAD 是 TTL 字节置零的 34 字节头，与数据帧完全一致。",
+          "切换后，旧密钥帧在每个方向上最多被接受 `PECS_REKEY_TOMBSTONE_FRAMES`（16）帧，然后 fail closed。`popopx_rekey` 为每个 ACTIVE 的发起方槽位启动一轮；没有活动槽位时返回 `POPOPX_ERR_NOTFOUND`。",
+        ],
+      },
+      { type: "h2", text: "v1.2 OTA：多发布者与进度" },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/pecs_ota.h",
+        code: `typedef void (*popopx_ota_progress_cb)(void *ctx, uint32_t done,
+                                       uint32_t total);
+
+void popopx_ota_set_progress(popopx_ota_verifier *v,
+                             popopx_ota_progress_cb cb, void *ctx);
+
+int popopx_ota_begin_multi(popopx_ota_verifier *v, const void *header_bytes,
+                           size_t header_len, uint32_t current_version,
+                           const uint8_t (*publishers)[32], uint8_t count);
+int popopx_ota_verify_multi(const void *header_bytes, size_t header_len,
+                            const void *image, size_t image_len,
+                            uint32_t current_version,
+                            const uint8_t (*publishers)[32], uint8_t count);`,
+      },
+      {
+        type: "list",
+        items: [
+          "多密钥变体接受内嵌发布者公钥匹配 `count` 个固定公钥之一（`1..PECS_OTA_MAX_PUBLISHERS`，默认 4）的信封。轮换方式：预置 {新, 旧}，用新密钥发布，再移除旧密钥。",
+          "进度回调在每次被接受的 `popopx_ota_update` 后触发，携带已完成与总字节数；最终校验通过时再以 `(image_len, image_len)` 触发一次。",
+          "`popopx_ota_finish` 在流被截断或完整性/签名失败时返回 `POPOPX_ERR_ERASED`：验证器被销毁，传输需从信封头重新开始。验证器在每条退出路径上都会被擦除。",
+        ],
+      },
+      { type: "h2", text: "v1.2 对端生命周期与路由器计数" },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/popopx.h 与 pecs_d2d.h",
+        code: `typedef enum popopx_peer_lifecycle {
+    POPOPX_PEER_FREE = 0,
+    POPOPX_PEER_HANDSHAKE = 1,
+    POPOPX_PEER_WAIT_CRED = 2,
+    POPOPX_PEER_ACTIVE = 3,
+    POPOPX_PEER_FAILED = 4
+} popopx_peer_lifecycle;
+
+int popopx_peer_state(popopx *h, const uint8_t peer_pub[32]);
+
+int  popopx_router_advertise(popopx_router *r, uint64_t now_ms);
+void popopx_router_set_overflow(popopx_router *r, uint8_t policy);
+void popopx_router_get_stats(const popopx_router *r,
+                             popopx_router_stats *out);`,
+      },
+      {
+        type: "list",
+        items: [
+          "`popopx_peer_state` 报告槽位生命周期而不暴露槽位本身；句柄从未见过的对端返回 `POPOPX_PEER_FREE`。",
+          "`popopx_router_advertise` 广播发送者与所有已用路由，受 `PECS_ROUTE_ADVERTISE_MS` 限速；间隔未到或通告被禁用时返回 `POPOPX_ERR_WAIT`。",
+          "`popopx_router_stats` 统计在用路由、接收与转发的帧、TTL/无路由/队列满/重复/畸形丢弃，以及发送、接收与中继的通告。",
+          "`popopx_router_set_overflow` 选择 `PECS_QUEUE_DROP_NEWEST`（默认，无锁 SPSC）或 `PECS_QUEUE_DROP_OLDEST`（仅单线程路由器契约）。",
+        ],
+      },
       { type: "h2", text: "平台适配" },
       {
         type: "table",
@@ -508,6 +662,7 @@ link_uart_start(&router);               /* u16-LE 长度 + 帧 */`,
         type: "list",
         items: [
           "返回值为 `POPOPX_OK` 或负的 `POPOPX_ERR_*`。`POPOPX_ERR_ARG` 表示调用方传入了不可能的缓冲区或长度。",
+          "`POPOPX_ERR_ERASED`（-16）表示验证器或上下文因完整性失败被销毁——请重新开始传输。`POPOPX_ERR_TIMEOUT`（-17）表示握手或 bind 期限耗尽，会话已被毒化。",
           "SDK 不做动态分配。缓冲区归调用方所有，大小是编译期常量。",
           "`popopx_poll` 返回的载荷指针只在下一次轮询前有效；让出 CPU 前请复制。",
           "路由器结构体内含接收环；请放静态区或长生命周期分配，不要放在小任务栈上。",
@@ -519,8 +674,8 @@ link_uart_start(&router);               /* u16-LE 长度 + 帧 */`,
     id: "security",
     number: "04",
     title: "安全模型与存储",
-    subtitle: "信任锚、撤销、重放，以及诚实的硬件边界。",
-    readTime: "10 分钟",
+    subtitle: "信任锚、启动门槛、撤销、熵源，以及诚实的硬件边界。",
+    readTime: "14 分钟",
     updated: "2026-12-06",
     blocks: [
       {
@@ -534,13 +689,54 @@ link_uart_start(&router);               /* u16-LE 长度 + 帧 */`,
         rows: [
           ["对端是否通过认证？", "Noise XX + 97 字节 bind", "静态密钥占有 + Ed25519 签名"],
           ["对端是否被授权？", "PC 凭证验证", "签发者签名、subject 绑定、能力位、有效期"],
-          ["凭证是否仍有效？", "CRL + 本地时间策略", "签发者签名列表、递增 epoch、`crl_max_age_s`"],
+          ["凭证是否仍有效？", "CRL 查询（`popopx_crl_contains`）+ 本地时间策略", "签发者签名列表、递增 epoch、`crl_max_age_s`"],
           ["帧是否新鲜？", "重放窗口 + 会话序列", "64 帧滑动位图"],
+          ["会话是否仍在线？", "单调期限 + 毒化", "期限耗尽即清空密钥；后续调用 fail closed"],
         ],
       },
       {
         type: "p",
         text: "信任锚在配网时固定。凭证验证必须提供它；即使签名有效，签发者不等于锚的凭证也会被拒绝。自签发凭证是狭窄的引导例外：issuer、subject 与 anchor 必须是同一密钥。",
+      },
+      { type: "h2", text: "启动门槛" },
+      {
+        type: "p",
+        text: "自 v1.2 起，高层句柄会拒绝那些缺少应有证据仍要运行的配置：",
+      },
+      {
+        type: "list",
+        items: [
+          "设置了 `session_timeout_ms` 却没有单调 `time_ms()` 时，`popopx_init` 返回 `POPOPX_ERR_TIME`；时钟未提供，期限就不能武装。",
+          "`fail_closed = 1` 且没有存储或没有信任锚时，`popopx_init` 返回 `POPOPX_ERR_NOTFOUND`，而不是启动一个永远无法加载 CRL 的节点。",
+          "`popopx_connect` 把出示的凭证绑定到本设备：subject 必须等于本地身份公钥，以常数时间比较（`popopx_ct_compare`），否则返回 `POPOPX_ERR_CREDENTIAL`。配对执行同样的 subject 检查。",
+          "期限耗尽会执行 `popopx_session_poison`：密钥被清空，会话报告 `POPOPX_ERR_TIMEOUT`，之后的 seal/open/read/write 返回 `POPOPX_ERR_STATE`。",
+        ],
+      },
+      { type: "h2", text: "两个时钟，两种信任级别" },
+      {
+        type: "p",
+        text: "墙上时钟与单调时钟回答不同问题，分别配置。`time()`（Unix 秒）决定凭证有效期与 CRL 新鲜度；它是不受信的输入，水平取决于板载 RTC。`time_ms()` 只度量握手期限的流逝时间，绝不参与有效性检查。",
+      },
+      {
+        type: "list",
+        items: [
+          "无 RTC：不设置 `time()` 或传 `now_s = 0`；时间策略关闭，签名、锚与 subject 检查仍执行。",
+          "期限：设置 `session_timeout_ms` 并提供 `time_ms()`；对端 bind 验证前，每次成功握手都会刷新期限，慢但活的握手不会被误杀。",
+          "绝不互相派生：把墙上时钟喂给 `time_ms()`，一次时钟跳变就可能杀死活着的握手，或延长已死的握手。",
+        ],
+      },
+      { type: "h2", text: "熵源失败即关闭" },
+      {
+        type: "p",
+        text: "所有密钥、nonce 与握手临时值都来自 PAL 熵钩子。`popopx_random` 在三种情况下 fail closed：没有 PAL 或没有随机函数、返回非零、输出全零——最后一种会被清零并报告 `POPOPX_ERR_CRYPTO`，因为全零的“成功”永远不是可用的密钥。",
+      },
+      {
+        type: "list",
+        items: [
+          "身份生成、握手临时值、配对 nonce 与 rekey 盐都会上抛同一个错误，而不是继续。",
+          "熵源死亡会中止启动或握手；它绝不降级到更弱的随机源。",
+          "示例接入硬件 RNG（ESP32 `esp_fill_random`、STM32 RNG、RP2040 `pico_rand`）；没有 RNG 的板子宁可阻止启动，也不要出货。",
+        ],
       },
       { type: "h2", text: "密钥存储边界" },
       {
@@ -587,7 +783,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       { type: "h2", text: "撤销语义" },
       {
         type: "p",
-        text: "CRL 是带 epoch 的已签名 `(subject, serial)` 列表。设备用锚验证签发者、检查新鲜度，然后持久化。旧列表重放无法生效，因为 `popopx_crl_store` 拒绝非严格递增的 epoch。",
+        text: "CRL 是带 epoch 的已签名 `(subject, serial)` 列表。`popopx_crl_store` 先读取已持久化的 epoch，只在新的 epoch 严格更大时接受更新；列表与 epoch 存放在不同的存储键下（`PECS_STORE_KEY_CRL`、`PECS_STORE_KEY_CRL_EPOCH`），因此重放旧列表无法在重启后复活已撤销凭证——前提是存储本身存活。",
       },
       {
         type: "table",
@@ -603,6 +799,10 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         type: "p",
         text: "SDK 不含 CRL 分发通道。你选择二维码、BLE、HTTP、USB 或伴随应用，也由你决定重试频率。SDK 只保证：它接受的列表已签名、锚定、符合你的新鲜度策略，且比上一份更新。",
       },
+      {
+        type: "p",
+        text: "`popopx_init` 加载已持久化的列表，并通过 `h.crl` / `h.crl_valid` 暴露。高层句柄在接受对端时执行签名、有效期与能力检查，但撤销查询本身是应用的步骤：在把会话视为已授权之前调用 `popopx_crl_contains()`（常数时间，serial 0 通配）。SDK 没有自动拦截函数——这种分工是明示的，不是隐藏的。",
+      },
       { type: "h2", text: "重放与中继行为" },
       {
         type: "p",
@@ -617,7 +817,10 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ["设备被盗", "按 subject + serial 写入 CRL", "撤销送达前的窗口期"],
           ["Edge 被攻陷", "不具信任权威；载荷密封", "丢包、延迟或元数据观察"],
           ["帧重放", "64 帧重放窗口 + 序列号", "核心不恢复丢失帧"],
-          ["回滚到旧 CRL", "严格递增 epoch", "设备必须曾见过更新的 epoch"],
+          ["回滚到旧 CRL", "持久化 epoch 必须严格递增", "设备必须曾见过更新的 epoch"],
+          ["熵源死亡", "`popopx_random` 拒绝失败与全零输出", "设备拒绝启动或连接"],
+          ["握手或 bind 停滞", "期限 tick 毒化会话", "失联对端无法让密钥材料保持开放"],
+          ["rekey 掉队帧", "旧密钥帧每方向上限 16 帧", "超出墓碑窗口的帧被丢弃"],
         ],
       },
       { type: "h2", text: "不在范围内" },
@@ -625,7 +828,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         type: "list",
         items: [
           "没有远程证明：协议认证密钥，不认证固件度量。",
-          "没有 OTA 通道：固件更新是产品功能，不属于 PECS。",
+          "没有 OTA 通道：`pecs_ota.h` 验证已签名的 PXFW 信封，但搬运字节与切换启动槽是产品工作。",
           "没有匿名性：源与目的 ID 对中继可见。",
           "没有射频或 IP 层的拒绝服务防护。",
           "除所选原语与编译器产物外，没有额外的侧信道加固；请自行评估威胁模型。",
@@ -635,13 +838,116 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         type: "callout",
         tone: "info",
         title: "诚实的总结",
-        text: "PECS 以较小、可审计的表面提供强端到端认证与授权。它不隐藏元数据，不管理设备固件，也不会把通用 MCU 变成安全元件。",
+        text: "PECS 以较小、可审计的表面提供强端到端认证与授权。它不隐藏元数据，不交付固件（当你的通道把已签名镜像送来时，它负责验证），也不会把通用 MCU 变成安全元件。",
+      },
+    ],
+  },
+  {
+    id: "mobile",
+    number: "05",
+    title: "移动端档案：BLE GATT 与 UART",
+    subtitle: "整帧传输，以及与 POPOPX Chat 的配对与撤销闭环。",
+    readTime: "8 分钟",
+    updated: "2026-12-06",
+    blocks: [
+      {
+        type: "p",
+        text: "本章是手机与其名下设备的对接档案：完整 PECS 帧如何跨过 BLE GATT 或 UART，以及 iOS、Android 与 Desktop 上的 POPOPX Chat 如何完成配对与撤销闭环。SDK 提供契约与验证代码；BLE 协议栈、UART 驱动与手机 UI 属于产品。",
+      },
+      { type: "h2", text: "唯一的传输形状" },
+      {
+        type: "p",
+        text: "SDK 从不自己打开套接字、BLE 链路或 UART。传输就是一个 `send()` 钩子，接收完整 D2D 帧；入站通过 `popopx_transport_receive()` 推回。GATT 写入、UART DMA 与 UDP 搬运的都是整帧——不能更小，也不能迟到才重组。",
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/transport.h",
+        code: `typedef struct popopx_transport {
+    /* 在 \`link\` 上发送一个完整 D2D 帧。成功返回 0。 */
+    int (*send)(void *ctx, uint8_t link, const uint8_t *frame, size_t len);
+    void *ctx;
+} popopx_transport;`,
+      },
+      { type: "h2", text: "BLE GATT 档案" },
+      {
+        type: "p",
+        text: "GATT 适配器契约记录在 `popopx/transport.h`，不以射频代码形式随仓库发布：",
+      },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "为设备广播一个厂商 service UUID。",
+          "一个 RX 特征接受完整带长度前缀的 D2D 帧写入，并送入 `popopx_transport_receive(link = 1, …)`。",
+          "一个 TX 特征把 `send()` 交来的内容以通知发出。",
+          "超过 ATT MTU 的分片由适配器在注入前重组；SDK 永远只看到整帧。",
+        ],
+      },
+      {
+        type: "callout",
+        tone: "info",
+        title: "MTU 是适配器的问题",
+        text: "1024 字节的帧需要客户端分片，或大到足以承载它的 ATT MTU；SDK 没有分片层，会拒绝残缺帧。每个传输固定一个链路号，BLE 按契约使用 `link = 1`。",
+      },
+      { type: "h2", text: "UART 分帧" },
+      {
+        type: "p",
+        text: "参考链路（ESP32-S3、Zephyr 上的 nRF52840、RP2040）共用一种分帧：2 字节小端长度，随后恰好一个完整 D2D 帧。读取方先取长度，再读对应字节数；被截断的包会被丢弃，而不是注入。",
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "examples/esp32/main/link_uart.c",
+        code: `/* Wire format: u16 LE length followed by the complete PECS D2D frame. */
+    prefix[0] = (uint8_t)(len & 0xff);
+    prefix[1] = (uint8_t)(len >> 8);`,
+      },
+      { type: "h2", text: "与 POPOPX Chat 的配对闭环" },
+      {
+        type: "p",
+        text: "iOS、Android 与 Desktop 走同一闭环：手机是所有者钱包，设备展示 offer，离开板子的永远只有设备公钥那一半。",
+      },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "设备发出 121 字节已签名 offer（`0xB8`、设备公钥、nonce、有效期、签名）。SDK 自己的 URI 形式是 `popopx://pair?v=1&d=<base64url offer>`，详见配对章节。",
+          "POPOPX Chat 的设备二维码采用公开字段形式：`popopx://device-pair?v=1&id=…&pk=…&n=…&caps=…`（可选 `name`、`chip`、`lan`、`port`）。客户端接受 `popopx://pair` 作为 embedded-web 演示页面的写法以便互操作；缺少 `id` 时从公钥派生设备 ID。两种形式都不信任二维码通道，信任的是签名。",
+          "手机验证 offer，展示能力范围与有效期，由所有者批准。所有者密钥签名授权——PECS 线上是二进制 PC 凭证，以 `popopx://cred?v=1&c=…` 返回；各聊天客户端的配网面板还会签发 11 字段的 `POPOPX_AUTHORIZATION` 授权，按 RFC 8785 规范化 JSON 并由所有者 Ed25519 签名。",
+          "设备验证授权：签发者等于固定锚、subject 等于自身公钥（常数时间）、有效期成立、能力通过本地策略。凭证持久化在存储键 `pair` 下。",
+          "Noise XX 运行、两个 97 字节 bind 验证通过，载荷开始流动。此后手机可以离线；凭证仍是权威。",
+        ],
+      },
+      {
+        type: "callout",
+        tone: "info",
+        title: "两层工件，都是真的",
+        text: "二进制 PC 凭证与 PR 列表是 SDK 线格式；`POPOPX_AUTHORIZATION` 授权与 `POPOPX_CRL` 信封是客户端面板格式，由同一把所有者密钥签名，在局域网上以 D2D CONTROL 帧（34 字节头、flags = 0）经 UDP 传递。请明确你的设备固件实现哪一层，不要混用。",
+      },
+      { type: "h2", text: "撤销闭环" },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "所有者撤销一对 `(subject, serial)`——serial 为 0 表示撤销该 subject 的全部 serial。CRL 的 epoch 递增，且永不回滚。",
+          "手机签名列表。在聊天客户端中这是 `POPOPX_CRL` 信封：5 字段签名主体（`v`、`type`、`epoch`、`issued_at`、`entries`）加 `owner_public_key` 与 `signature`。",
+          "送达方式由应用决定：BLE 特征、二维码或粘贴通道，或客户端在局域网上使用的同一个 D2D CONTROL 帧。",
+          "设备验证签发者、签名与新鲜度，然后 `popopx_crl_store` 持久化列表与 epoch，拒绝任何非严格递增的 epoch。",
+          "应用在把新会话视为已授权之前调用 `popopx_crl_contains()`；在 `fail_closed = 1` 下，列表缺失或过期会中止 `popopx_init`，而不是降级放行。",
+        ],
+      },
+      {
+        type: "callout",
+        tone: "warn",
+        title: "是契约，不是随仓库发布的射频代码",
+        text: "SDK 仓库没有二维码渲染器、摄像头扫描器、BLE 协议栈或手机应用。GATT 映射是文档化的契约，承载器是你实现的适配器；手机钱包所需的全部 SDK 侧表面就是 `popopx_pair_respond()`。",
       },
     ],
   },
   {
     id: "benchmarks",
-    number: "05",
+    number: "06",
     title: "基准与平台说明",
     subtitle: "实测主机数据、v1.0 代码尺寸，以及在你的板子上要重测什么。",
     readTime: "9 分钟",
@@ -649,7 +955,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     blocks: [
       {
         type: "p",
-        text: "本页每个数字要么是在仓库密码核心上实测，要么明确标注为未实测。v1.1 没有 MCU 目标时延数据，因为测量环境没有 ARM 交叉编译器。",
+        text: "本页每个数字要么是在仓库密码核心上实测，要么明确标注为未实测。v1.2 没有 MCU 目标时延数据，因为测量环境没有 ARM 交叉编译器。",
       },
       { type: "h2", text: "主机实测" },
       {
@@ -679,7 +985,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         type: "callout",
         tone: "warn",
         title: "这些是 v1.0 代码尺寸",
-        text: "v1.1 增加了凭证、CRL、配对与存储模块，核心尺寸预计增长。路由器数字包含 8 KiB 接收环；若构建覆盖了 `PECS_RX_QUEUE_BYTES`，比较时应扣除。引用到数据手册前，请用你的编译器与标志重测。",
+        text: "v1.1 增加了凭证、CRL、配对与存储模块，v1.2 又加入会话期限、rekey、多发布者 OTA 与路由通告，核心尺寸预计增长。路由器数字包含 8 KiB 接收环；若构建覆盖了 `PECS_RX_QUEUE_BYTES`，比较时应扣除。引用到数据手册前，请用你的编译器与标志重测。",
       },
       {
         type: "p",
@@ -725,7 +1031,7 @@ printf("handshake avg: %.3f ms\\n", (double)(t1 - t0) / N / 1000.0);`,
       },
       {
         type: "p",
-        text: "对于 MCU 时延，v1.1 唯一诚实的答案是“在目标板上测量”。主机数据描述的是密码核心，不是 STM32H5 或 nRF52840。核心离开桌面 CPU 后，Flash 等待周期、指令缓存、硬件 RNG 时延与链路栈会占主导。",
+        text: "对于 MCU 时延，v1.2 唯一诚实的答案是“在目标板上测量”。主机数据描述的是密码核心，不是 STM32H5 或 nRF52840。核心离开桌面 CPU 后，Flash 等待周期、指令缓存、硬件 RNG 时延与链路栈会占主导。",
       },
       {
         type: "callout",

@@ -6,7 +6,7 @@ type SiteWithoutChapters = Omit<SiteContent, "docs"> & {
 
 export const siteEn: SiteWithoutChapters = {
   meta: {
-    title: "POPOPX Embedded — PECS v1.1 identity & direct D2D networking SDK",
+    title: "POPOPX Embedded — PECS v1.2 identity & direct D2D networking SDK",
     description:
       "MIT-licensed C11 SDK for embedded identity and secure networking. Ed25519 per device, Noise_XX_25519_ChaChaPoly_SHA256, a 34-byte D2D frame, phone-signed credentials and signed CRLs. No cloud required.",
   },
@@ -70,7 +70,7 @@ export const siteEn: SiteWithoutChapters = {
     skipToContent: "Skip to content",
   },
   hero: {
-    badge: "PECS v1.1 · MIT licensed · Free forever",
+    badge: "PECS v1.2 · MIT licensed · Free forever",
     titleLine1: "Embedded identity.",
     titleLine2: "Direct device",
     titleAccent: "secure networking.",
@@ -106,7 +106,7 @@ export const siteEn: SiteWithoutChapters = {
       },
     ],
     passport: {
-      label: "NODE PASSPORT · PECS v1.1",
+      label: "NODE PASSPORT · PECS v1.2",
       chip: "Ed25519",
       serialCaption: "DEVICE ID",
       serial: "POPX-7F2C-9A31-B4E8-D05C",
@@ -623,7 +623,7 @@ export const siteEn: SiteWithoutChapters = {
         id: "conformance",
         label: "Published wire contract",
         values: {
-          popopx: { kind: "yes", text: "PECS v1.1 · frozen sizes" },
+          popopx: { kind: "yes", text: "PECS v1.2 · frozen sizes" },
           "esp-mqtt": { kind: "text", text: "MQTT 3.1.1 / 5.0" },
           aws: { kind: "text", text: "AWS protocol" },
           tb: { kind: "text", text: "Platform API" },
@@ -641,9 +641,9 @@ export const siteEn: SiteWithoutChapters = {
     moreLabel: "PECS defines the measurable part.",
   },
   pecs: {
-    eyebrow: "POPOPX EMBEDDED COMPATIBILITY STANDARD · v1.1",
+    eyebrow: "POPOPX EMBEDDED COMPATIBILITY STANDARD · v1.2",
     title: "One wire contract. Two build shapes.",
-    lead: "PECS v1.1 freezes the frame, handshake, credential, CRL and pairing formats in headers. “Compatible” means the same bytes on the wire — not a logo program.",
+    lead: "PECS v1.2 keeps the frame, handshake, credential, CRL and pairing formats frozen in headers and adds deadline, rekey, multi-publisher OTA and route-advert control flows on top. “Compatible” means the same bytes on the wire — not a logo program.",
     tiersLabel: "WHAT YOU LINK",
     tiers: [
       {
@@ -839,7 +839,7 @@ export const siteEn: SiteWithoutChapters = {
       },
     ],
     footnote:
-      "PECS is a wire specification in headers, not a certification body. *Flash figures are the v1.0 Cortex-M4 -Os core (19,131 B) and core+router (≈ 28 KiB) measurements; v1.1 adds credential, CRL, pairing and storage modules, so re-measure on your target.",
+      "PECS is a wire specification in headers, not a certification body. *Flash figures are the v1.0 Cortex-M4 -Os core (19,131 B) and core+router (≈ 28 KiB) measurements; v1.1 added credential, CRL, pairing and storage modules and v1.2 adds session deadlines, rekey, multi-publisher OTA and route adverts, so re-measure on your target.",
     cta: "Open the PECS reference",
   },
   trust: {
@@ -908,7 +908,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     benchmarks: {
       title: "Measured, with the gaps named",
       tag: "BENCHMARKS",
-      body: "Host numbers come from the same crypto core used in the SDK. MCU code sizes are the measured v1.0 core; v1.1 adds modules. MCU latency is not fabricated — measure it on your board.",
+      body: "Host numbers come from the same crypto core used in the SDK. MCU code sizes are the measured v1.0 core; the v1.1 and v1.2 modules come on top. MCU latency is not fabricated — measure it on your board.",
       columns: ["Platform", "CPU", "Build", "Noise + bind", "AEAD 966 B", "Core code", "Session RAM"],
       rows: [
         {
@@ -966,7 +966,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ram: "520 B/session",
         },
       ],
-      note: "Host handshake = 3 Noise messages + both 97-byte binds. AEAD = seal + open of a 966-byte plaintext. The core code figures are v1.0 arm-none-eabi-gcc -Os, before the v1.1 credential/CRL/pairing/storage modules; the router with its default 8 KiB RX ring measured 8,504 B on Cortex-M4. Re-run the recipe in the benchmarks chapter after integrating.",
+      note: "Host handshake = 3 Noise messages + both 97-byte binds. AEAD = seal + open of a 966-byte plaintext. The core code figures are v1.0 arm-none-eabi-gcc -Os, before the v1.1 credential/CRL/pairing/storage modules and the v1.2 deadline, rekey, OTA and router additions; the router with its default 8 KiB RX ring measured 8,504 B on Cortex-M4. Re-run the recipe in the benchmarks chapter after integrating.",
     },
     footnote:
       "No benchmark number on this page is a target guarantee. The repository's tests and the benchmark recipe are the source of truth; rerun both with your compiler, optimization level and crypto backend.",
@@ -974,7 +974,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
   examples: {
     eyebrow: "HARDWARE, NOT SLIDES",
     title: "From sensor to gateway, in real SDK calls.",
-    lead: "Four CI-built firmware examples and one low-level D2D walkthrough, all using the v1.1 headers. The four board tabs reproduce checked-in files; the walkthrough is an illustrative excerpt.",
+    lead: "Four CI-built firmware examples and one low-level D2D walkthrough, all using the v1.2 headers. The four board tabs reproduce checked-in files; the walkthrough is an illustrative excerpt.",
     tabLabel: "Choose a build",
     fileLabel: "Files",
     items: {
@@ -1001,7 +1001,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         title: "CMSIS reference with credentials",
         subtitle: "STM32F407 / H563 · arm-none-eabi-gcc",
         description:
-          "A vendor-HAL-free CMake build. The example initializes the board PAL, generates an identity, issues a demo PC credential and verifies it — the same five-argument signature the v1.1 header exposes.",
+          "A vendor-HAL-free CMake build. The example initializes the board PAL, generates an identity, issues a demo PC credential and verifies it — the same five-argument signature the v1.2 header exposes.",
         meta: [
           { k: "Build", v: "CMake + pinned CMSIS" },
           { k: "Boards", v: "F407 · H563" },
@@ -1339,7 +1339,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         signature: "Signature",
       },
       copy: "Copy",
-      note: "POPOPX_AUTHORIZATION is the wallet-side canonical JSON record used in this demo. On the PECS v1.1 wire the same owner key also signs the binary PC credential and the PR CRL. Ed25519 operations are real Web Crypto; the camera, BLE/UART link and OTA delivery are simulated.",
+      note: "POPOPX_AUTHORIZATION is the wallet-side canonical JSON record used in this demo. On the PECS v1.2 wire the same owner key also signs the binary PC credential and the PR CRL. Ed25519 operations are real Web Crypto; the camera, BLE/UART link and OTA delivery are simulated.",
       unsupported:
         "This browser does not expose Ed25519 through Web Crypto. Try a current Chrome, Edge, Firefox or Safari.",
     },
@@ -1349,7 +1349,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
   docs: {
     eyebrow: "DOCUMENTATION",
     title: "The whole design, with the knobs exposed.",
-    lead: "Architecture, the PECS v1.1 wire contract, the C API, storage/revocation guidance and measured benchmarks. Bilingual and versioned with the SDK.",
+    lead: "Architecture, the PECS v1.2 wire contract, the C API, storage/revocation guidance and measured benchmarks. Bilingual and versioned with the SDK.",
     sidebarLabel: "Chapters",
     searchPlaceholder: "Search chapters…",
     noResults: "No chapter matches that search.",
@@ -1364,7 +1364,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     chapterLabel: "CHAPTER",
     tocEmpty: "This chapter has no sections.",
     mobileSelect: "Choose a chapter",
-    note: "Docs describe PECS v1.1 / SDK 1.1.0. Wire sizes are enforced by static_assert; example targets are built in CI.",
+    note: "Docs describe PECS v1.2 / SDK 1.2.0. Wire sizes are enforced by static_assert; example targets are built in CI.",
   },
   footer: {
     tagline:
