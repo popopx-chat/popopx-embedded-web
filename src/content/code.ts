@@ -9,302 +9,158 @@ export interface CodeFile {
 export const exampleFiles: Record<ExampleId, CodeFile[]> = {
   esp32: [
     {
-      name: "idf_component.yml",
+      name: "main/idf_component.yml",
       lang: "yaml",
-      code: `## POPOPX Embedded — ESP-IDF component manifest
-## PECS-Full profile · Wi-Fi + BLE · eFuse-backed key store
-dependencies:
-  idf: ">=5.3"
-  popopx/embedded:
-    version: "^1.0.0"
-    # override_path: components/popopx   # optional local checkout
-`,
+      code: "dependencies:\n  popopx/pecs:\n    path: ../components/popopx__pecs\n",
     },
     {
-      name: "main/app_main.c",
+      name: "main/main.c",
       lang: "c",
-      code: `#include "popopx.h"
-#include "popopx_port_espidf.h"
-#include "esp_log.h"
-
-#define TEMP_TOPIC "home/floor1/thermostat/temp"
-
-static popopx_t *g_ctx;
-static uint8_t s_rx[2 * POPOPX_MAX_PACKET_SIZE];
-static uint8_t s_tx[2 * POPOPX_MAX_PACKET_SIZE];
-static uint8_t s_queue[POPOPX_QUEUE_DEPTH * POPOPX_MAX_PACKET_SIZE];
-
-/* The core checks scope, expiry and CRL epoch before this callback runs. */
-static void on_setpoint(popopx_t *ctx, const popopx_msg_t *msg, void *user)
-{
-    int32_t millicelsius;
-    if (popopx_msg_read_i32(msg, &millicelsius) == POPX_OK)
-        thermostat_set_target(millicelsius);
-}
-
-void app_main(void)
-{
-    const popopx_config_t cfg = {
-        .max_packet_size = POPOPX_MAX_PACKET_SIZE,
-        .queue_depth     = POPOPX_QUEUE_DEPTH,
-        .rx_buffer       = s_rx,    .rx_len    = sizeof s_rx,
-        .tx_buffer       = s_tx,    .tx_len    = sizeof s_tx,
-        .queue_buffer    = s_queue, .queue_len = sizeof s_queue,
-        .flags = POPOPX_F_CRL | POPOPX_F_PERSIST_QUEUE,
-    };
-    const popopx_port_t port = popopx_port_espidf();  /* RNG · clock · Wi-Fi · NVS */
-
-    ESP_ERROR_CHECK(popopx_init(&cfg, &port, &g_ctx) == POPX_OK ? ESP_OK : ESP_FAIL);
-
-    popopx_grant_t grant;
-    if (popopx_grant_load(&grant) != POPX_OK) {
-        popopx_provision_start(g_ctx);       /* shows the pairing QR */
-        return;
-    }
-    popopx_authorize(g_ctx, &grant);         /* Ed25519 verify, fully offline */
-    popopx_subscribe(g_ctx, "home/floor1/thermostat/setpoint", on_setpoint, NULL);
-
-    if (popopx_connect(g_ctx, "popx://edge.lan:7443", 4000) != POPX_OK)
-        ESP_LOGW("thermo", "edge offline; frames queue locally");
-
-    for (;;) {
-        int32_t reading = read_temp_millicelsius();
-        popopx_publish(g_ctx, TEMP_TOPIC, &reading, sizeof reading,
-                       POPOPX_FLAG_STORE_FORWARD);
-        popopx_poll(g_ctx, 1000);            /* retries · D2D · queue drain */
-    }
-}
-`,
+      code: "/*\n * PECS thermostat reference - application entry.\n *\n * Boot order: NVS, bare-metal PAL (esp_random + esp_timer), device identity,\n * control loop task, signed-OTA policy, credential report, on-device Noise\n * session proof, D2D router on the UART1 bench link, UART0 console.\n *\n * SPDX-License-Identifier: MIT\n * Copyright (c) 2026 POPOPX\n */\n#include <stdint.h>\n\n#include \"esp_log.h\"\n#include \"esp_random.h\"\n#include \"esp_timer.h\"\n#include \"freertos/FreeRTOS.h\"\n#include \"freertos/task.h\"\n#include \"nvs_flash.h\"\n\n#include \"app_console.h\"\n#include \"app_identity.h\"\n#include \"app_ota.h\"\n#include \"link_uart.h\"\n#include \"popopx/pecs.h\"\n#include \"session_demo.h\"\n#include \"thermostat.h\"\n\nstatic const char *TAG = \"pecs-app\";\n\n/* Kept off the (small) app_main stack: routes + rx queue live inside. */\nstatic popopx_router g_router;\n\nstatic int pal_entropy(void *ctx, uint8_t *buf, size_t len)\n{\n    (void)ctx;\n    esp_fill_random(buf, len);\n    return 0;\n}\n\nstatic uint64_t pal_time_ms(void *ctx)\n{\n    (void)ctx;\n    return (uint64_t)(esp_timer_get_time() / 1000);\n}\n\nstatic void thermostat_task(void *arg)\n{\n    thermostat *t = (thermostat *)arg;\n\n    for (;;) {\n        thermostat_tick(t);\n        vTaskDelay(pdMS_TO_TICKS(500));\n    }\n}\n\nstatic esp_err_t nvs_bringup(void)\n{\n    esp_err_t err = nvs_flash_init();\n\n    if (err == ESP_ERR_NVS_NO_FREE_PAGES ||\n        err == ESP_ERR_NVS_NEW_VERSION_FOUND) {\n        ESP_ERROR_CHECK(nvs_flash_erase());\n        err = nvs_flash_init();\n    }\n    return err;\n}\n\nvoid app_main(void)\n{\n    popopx_identity id;\n    thermostat *t;\n    int rc;\n\n    ESP_LOGI(TAG, \"PECS thermostat reference, PECS v1.0\");\n\n    ESP_ERROR_CHECK(nvs_bringup());\n    popopx_pal_baremetal_set_entropy(pal_entropy, NULL);\n    popopx_pal_baremetal_set_time(pal_time_ms, NULL);\n    popopx_pal_set(popopx_pal_baremetal());\n\n    if (app_identity_init(&id) != ESP_OK) {\n        ESP_LOGE(TAG, \"identity bring-up failed\");\n        return;\n    }\n\n    t = thermostat_create();\n    if (!t) {\n        ESP_LOGE(TAG, \"thermostat bring-up failed\");\n        return;\n    }\n    if (xTaskCreate(thermostat_task, \"thermostat\", 4096, t, 5, NULL) != pdPASS)\n        ESP_LOGE(TAG, \"cannot start control loop\");\n\n    ESP_ERROR_CHECK(app_ota_init());\n    app_ota_status();\n    app_identity_report_credential(&id);\n\n    rc = pecs_bench_session(&id);\n    if (rc == 0)\n        ESP_LOGI(TAG, \"on-device Noise XX session proof: OK\");\n    else\n        ESP_LOGE(TAG, \"on-device Noise XX session proof failed at %d\", rc);\n\n    popopx_router_init(&g_router, popopx_node_id(id.pub));\n    if (link_uart_start(&g_router) != ESP_OK)\n        ESP_LOGW(TAG, \"bench link unavailable; console still works\");\n\n    app_console_start(&id, t);\n    ESP_LOGI(TAG, \"ready\");\n}\n",
+    },
+    {
+      name: "main/app_identity.c",
+      lang: "c",
+      code: "/*\n * PECS thermostat reference - identity provisioning (NVS).\n * SPDX-License-Identifier: MIT\n * Copyright (c) 2026 POPOPX\n */\n#include <string.h>\n\n#include \"esp_log.h\"\n#include \"nvs.h\"\n#include \"nvs_flash.h\"\n\n#include \"app_identity.h\"\n\nstatic const char *TAG = \"pecs-identity\";\n#define PECS_NVS_NAMESPACE \"pecs\"\n\nesp_err_t app_identity_init(popopx_identity *id)\n{\n    nvs_handle_t h;\n    uint8_t seed[32];\n    size_t len = sizeof(seed);\n    esp_err_t err;\n\n    if (!id)\n        return ESP_ERR_INVALID_ARG;\n    err = nvs_open(PECS_NVS_NAMESPACE, NVS_READWRITE, &h);\n    if (err != ESP_OK)\n        return err;\n    err = nvs_get_blob(h, \"seed\", seed, &len);\n    if (err == ESP_ERR_NVS_NOT_FOUND) {\n        if (popopx_identity_generate(id) != POPOPX_OK) {\n            nvs_close(h);\n            return ESP_FAIL;\n        }\n        err = nvs_set_blob(h, \"seed\", id->seed, sizeof(id->seed));\n        if (err == ESP_OK)\n            err = nvs_commit(h);\n        if (err == ESP_OK)\n            ESP_LOGW(TAG, \"generated a fresh identity; device is not \"\n                          \"factory-provisioned\");\n    } else if (err == ESP_OK && len == sizeof(seed)) {\n        if (popopx_identity_from_seed(id, seed) != POPOPX_OK)\n            err = ESP_FAIL;\n    } else {\n        err = ESP_ERR_INVALID_SIZE;\n    }\n    popopx_wipe(seed, sizeof(seed));\n    nvs_close(h);\n    return err;\n}\n\nesp_err_t app_identity_load_credential(uint8_t *buf, size_t cap,\n                                       size_t *out_len, uint8_t issuer[32])\n{\n    nvs_handle_t h;\n    size_t len = cap;\n    size_t issuer_len = 32;\n    esp_err_t err;\n\n    if (!buf || !out_len || !issuer)\n        return ESP_ERR_INVALID_ARG;\n    err = nvs_open(PECS_NVS_NAMESPACE, NVS_READONLY, &h);\n    if (err != ESP_OK)\n        return err;\n    err = nvs_get_blob(h, \"cred\", buf, &len);\n    if (err == ESP_OK)\n        err = nvs_get_blob(h, \"issuer\", issuer, &issuer_len);\n    nvs_close(h);\n    if (err == ESP_OK && issuer_len != 32)\n        err = ESP_ERR_INVALID_SIZE;\n    if (err == ESP_OK)\n        *out_len = len;\n    return err;\n}\n\nvoid app_identity_report_credential(const popopx_identity *id)\n{\n    uint8_t buf[PECS_CRED_MAX_SIZE];\n    uint8_t issuer[32];\n    size_t len = 0;\n    popopx_credential cred;\n    int rc;\n\n    if (app_identity_load_credential(buf, sizeof(buf), &len, issuer) !=\n        ESP_OK) {\n        ESP_LOGW(TAG, \"no factory credential in NVS - running with the \"\n                      \"self-sovereign bootstrap identity only\");\n        return;\n    }\n    rc = popopx_credential_decode(&cred, buf, len);\n    if (rc != POPOPX_OK) {\n        ESP_LOGE(TAG, \"stored credential is malformed (%d)\", rc);\n        return;\n    }\n    if (memcmp(cred.subject, id->pub, 32) != 0) {\n        ESP_LOGE(TAG, \"stored credential belongs to another subject\");\n        return;\n    }\n    if (popopx_identity_verify(issuer, buf, len - PECS_ED25519_SIG_LEN,\n                               cred.signature) != POPOPX_OK) {\n        ESP_LOGE(TAG, \"stored credential signature does not verify against \"\n                      \"the pinned issuer\");\n        return;\n    }\n    ESP_LOGI(TAG, \"credential ok: caps=0x%04x window=%lld..%lld label=%.*s\",\n             (unsigned)cred.capabilities, (long long)cred.not_before,\n             (long long)cred.not_after, (int)cred.label_len,\n             (const char *)cred.label);\n    if (!popopx_credential_has_cap(&cred, PECS_CAP_MESSAGE))\n        ESP_LOGW(TAG, \"credential does not grant MESSAGE\");\n}\n",
+    },
+    {
+      name: "main/link_uart.c",
+      lang: "c",
+      code: "/*\n * PECS thermostat reference - D2D bench link over UART1.\n *\n * Wire format: u16 LE length followed by the complete PECS D2D frame.\n * Frames are forwarded between the router and the UART byte stream\n * unchanged; encrypt/decrypt happens above this link.\n *\n * SPDX-License-Identifier: MIT\n * Copyright (c) 2026 POPOPX\n */\n#include <string.h>\n\n#include \"driver/uart.h\"\n#include \"esp_log.h\"\n#include \"freertos/FreeRTOS.h\"\n#include \"freertos/task.h\"\n\n#include \"link_uart.h\"\n\nstatic const char *TAG = \"pecs-link\";\n#define LINK_UART UART_NUM_1\n\nstatic popopx_router *g_router;\n\nstatic int uart_link_send(void *ctx, const uint8_t *frame, size_t len)\n{\n    uint8_t prefix[2];\n\n    (void)ctx;\n    if (len > PECS_MAX_FRAME_SIZE)\n        return -1;\n    prefix[0] = (uint8_t)(len & 0xff);\n    prefix[1] = (uint8_t)(len >> 8);\n    if (uart_write_bytes(LINK_UART, (const char *)prefix, 2) != 2)\n        return -1;\n    return uart_write_bytes(LINK_UART, (const char *)frame, len) == (int)len\n               ? 0\n               : -1;\n}\n\nstatic void link_rx_task(void *arg)\n{\n    uint8_t prefix[2];\n    uint8_t frame[PECS_MAX_FRAME_SIZE];\n    popopx_router *router = (popopx_router *)arg;\n\n    for (;;) {\n        int n = uart_read_bytes(LINK_UART, prefix, 2, portMAX_DELAY);\n        size_t len;\n        int rc;\n\n        if (n != 2)\n            continue;\n        len = (size_t)prefix[0] | ((size_t)prefix[1] << 8);\n        if (len < PECS_D2D_HEADER_SIZE || len > sizeof(frame)) {\n            ESP_LOGW(TAG, \"dropping malformed length %u\", (unsigned)len);\n            continue;\n        }\n        n = uart_read_bytes(LINK_UART, frame, len, portMAX_DELAY);\n        if (n != (int)len)\n            continue;\n        rc = popopx_router_handle(router, 0, frame, len);\n        if (rc != POPOPX_OK)\n            ESP_LOGD(TAG, \"router refused frame (%d)\", rc);\n    }\n}\n\nesp_err_t link_uart_start(popopx_router *router)\n{\n    const uart_config_t cfg = {\n        .baud_rate = 115200,\n        .data_bits = UART_DATA_8_BITS,\n        .parity = UART_PARITY_DISABLE,\n        .stop_bits = UART_STOP_BITS_1,\n        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,\n        .source_clk = UART_SCLK_DEFAULT,\n    };\n    esp_err_t err;\n\n    if (!router)\n        return ESP_ERR_INVALID_ARG;\n    g_router = router;\n    err = uart_driver_install(LINK_UART, 2048, 2048, 0, NULL, 0);\n    if (err != ESP_OK)\n        return err;\n    ESP_ERROR_CHECK(uart_param_config(LINK_UART, &cfg));\n    ESP_ERROR_CHECK(uart_set_pin(LINK_UART, CONFIG_APP_LINK_UART_TX,\n                                 CONFIG_APP_LINK_UART_RX, UART_PIN_NO_CHANGE,\n                                 UART_PIN_NO_CHANGE));\n    if (popopx_router_link_set(router, 0, uart_link_send, NULL) != POPOPX_OK)\n        return ESP_ERR_INVALID_STATE;\n    if (!xTaskCreate(link_rx_task, \"pecs_link\", 4096, router, 5, NULL))\n        return ESP_ERR_NO_MEM;\n    ESP_LOGI(TAG, \"D2D bench link on UART1 (tx=%d rx=%d, 115200)\",\n             CONFIG_APP_LINK_UART_TX, CONFIG_APP_LINK_UART_RX);\n    return ESP_OK;\n}\n",
     },
   ],
   stm32: [
     {
-      name: "Core/Inc/popopx_config.h",
-      lang: "c",
-      code: `#pragma once
-/* STM32H563 · TrustZone-secure build · PECS-Full */
-
-#define POPOPX_MAX_PACKET_SIZE      384
-#define POPOPX_QUEUE_DEPTH          32
-#define POPOPX_REPLAY_WINDOW        1024
-
-#define POPOPX_ENABLE_D2D           1
-#define POPOPX_ENABLE_CRL           1
-#define POPOPX_ENABLE_PERSIST_QUEUE 1
-#define POPOPX_ENABLE_METRICS       0
-
-#define POPOPX_LINK_CAN             1
-#define POPOPX_LOG_LEVEL            2
-`,
+      name: "CMakeLists.txt",
+      lang: "cmake",
+      code: "# PECS v1.0 - STM32 stand-alone cross-build (CMSIS only, no ST HAL).\n#\n#   cmake -S examples/stm32 -B build-f407 -DPECS_STM32_BOARD=f407\n#   cmake --build build-f407\n#   cmake -S examples/stm32 -B build-h563 -DPECS_STM32_BOARD=h563\n#   cmake --build build-h563\n#\n# CMSIS sources are pinned by scripts/fetch-cmsis.sh (third_party/cmsis);\n# override the location with -DPECS_CMSIS_ROOT=<path>.\n#\n# SPDX-License-Identifier: MIT\n# Copyright (c) 2026 POPOPX\ncmake_minimum_required(VERSION 3.20)\n\nif(NOT DEFINED CMAKE_TOOLCHAIN_FILE)\n    set(CMAKE_TOOLCHAIN_FILE\n        \"${CMAKE_CURRENT_LIST_DIR}/../../ports/stm32/cmake/arm-none-eabi.cmake\"\n        CACHE FILEPATH \"arm-none-eabi-gcc toolchain file\")\nendif()\n\nproject(pecs_stm32_demo C)\n\nset(PECS_STM32_BOARD \"f407\" CACHE STRING \"Target board: f407 or h563\")\nset(PECS_CMSIS_ROOT \"${CMAKE_CURRENT_LIST_DIR}/../../third_party/cmsis\"\n    CACHE PATH \"Directory populated by scripts/fetch-cmsis.sh\")\n\nset(PECS_ROOT \"${CMAKE_CURRENT_LIST_DIR}/../..\")\n\nif(PECS_STM32_BOARD STREQUAL \"f407\")\n    set(PECS_CPU_FLAGS -mcpu=cortex-m4 -mthumb -mfloat-abi=soft)\n    set(PECS_BOARD_DEFINE POPOPX_STM32_F4)\n    set(PECS_DEVICE_DEFINE STM32F407xx)\n    set(PECS_DEVICE_INCLUDE ${PECS_CMSIS_ROOT}/cmsis-device-f4/Include)\n    set(PECS_SYSTEM_SRC\n        ${PECS_CMSIS_ROOT}/cmsis-device-f4/Source/Templates/system_stm32f4xx.c)\n    set(PECS_LINKER_SCRIPT ${PECS_ROOT}/ports/stm32/linker/stm32f407vg.ld)\nelseif(PECS_STM32_BOARD STREQUAL \"h563\")\n    set(PECS_CPU_FLAGS -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -mcmse)\n    set(PECS_BOARD_DEFINE POPOPX_STM32_H5)\n    set(PECS_DEVICE_DEFINE STM32H563xx)\n    set(PECS_DEVICE_INCLUDE ${PECS_CMSIS_ROOT}/cmsis-device-h5/Include)\n    set(PECS_SYSTEM_SRC\n        ${PECS_CMSIS_ROOT}/cmsis-device-h5/Source/Templates/system_stm32h5xx.c)\n    set(PECS_LINKER_SCRIPT ${PECS_ROOT}/ports/stm32/linker/stm32h563zi.ld)\nelse()\n    message(FATAL_ERROR \"PECS_STM32_BOARD must be f407 or h563 \"\n                        \"(got '${PECS_STM32_BOARD}')\")\nendif()\n\nif(NOT EXISTS \"${PECS_DEVICE_INCLUDE}\")\n    message(FATAL_ERROR\n        \"CMSIS device headers not found under ${PECS_CMSIS_ROOT}; \"\n        \"run scripts/fetch-cmsis.sh first\")\nendif()\n\nset(PECS_CORE_SRC\n    ${PECS_ROOT}/core/chacha20poly1305.c\n    ${PECS_ROOT}/core/credential.c\n    ${PECS_ROOT}/core/curve25519.c\n    ${PECS_ROOT}/core/d2d.c\n    ${PECS_ROOT}/core/ed25519.c\n    ${PECS_ROOT}/core/hmac.c\n    ${PECS_ROOT}/core/identity.c\n    ${PECS_ROOT}/core/ota.c\n    ${PECS_ROOT}/core/pairing.c\n    ${PECS_ROOT}/core/pal.c\n    ${PECS_ROOT}/core/popopx.c\n    ${PECS_ROOT}/core/replay.c\n    ${PECS_ROOT}/core/revocation.c\n    ${PECS_ROOT}/core/ringbuf.c\n    ${PECS_ROOT}/core/secure_storage.c\n    ${PECS_ROOT}/core/session.c\n    ${PECS_ROOT}/core/sha256.c\n    ${PECS_ROOT}/core/sha512.c\n    ${PECS_ROOT}/core/storage.c\n)\n\nadd_executable(pecs_stm32_demo\n    ${CMAKE_CURRENT_LIST_DIR}/main.c\n    ${PECS_ROOT}/ports/stm32/startup/startup.c\n    ${PECS_ROOT}/ports/stm32/board.c\n    ${PECS_ROOT}/ports/stm32/pal_stm32.c\n    ${PECS_SYSTEM_SRC}\n    ${PECS_CORE_SRC}\n)\nset_target_properties(pecs_stm32_demo PROPERTIES SUFFIX \".elf\")\n\ntarget_include_directories(pecs_stm32_demo PRIVATE\n    ${PECS_ROOT}/include\n    ${PECS_ROOT}/ports/stm32/include\n    ${PECS_CMSIS_ROOT}/CMSIS_6/CMSIS/Core/Include\n    ${PECS_DEVICE_INCLUDE}\n)\n\ntarget_compile_definitions(pecs_stm32_demo PRIVATE\n    ${PECS_BOARD_DEFINE}=1\n    ${PECS_DEVICE_DEFINE}\n)\n\ntarget_compile_options(pecs_stm32_demo PRIVATE\n    ${PECS_CPU_FLAGS}\n    -Os\n    -ffunction-sections\n    -fdata-sections\n    -fno-common\n    -Wall\n    -Wextra\n)\n\ntarget_link_options(pecs_stm32_demo PRIVATE\n    ${PECS_CPU_FLAGS}\n    -T${PECS_LINKER_SCRIPT}\n    -nostartfiles\n    -specs=nano.specs\n    -specs=nosys.specs\n    -Wl,--gc-sections\n    -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/pecs_stm32_demo.map\n)\n\nadd_custom_command(TARGET pecs_stm32_demo POST_BUILD\n    COMMAND ${CMAKE_OBJCOPY} -O ihex\n            $<TARGET_FILE:pecs_stm32_demo> pecs_stm32_demo.hex\n    COMMAND ${CMAKE_OBJCOPY} -O binary\n            $<TARGET_FILE:pecs_stm32_demo> pecs_stm32_demo.bin\n    COMMAND ${CMAKE_SIZE} -B $<TARGET_FILE:pecs_stm32_demo>\n    COMMENT \"pecs_stm32_demo: hex/bin + size\"\n    VERBATIM\n)\n",
     },
     {
-      name: "Core/Src/app_popopx.c",
+      name: "main.c",
       lang: "c",
-      code: `#include "popopx.h"
-#include "popopx_port_stm32h5.h"
-#include "motor.h"
-#include "audit.h"
-
-static popopx_t *g_ctx;
-
-typedef struct { uint8_t op; uint16_t duty_permille; uint8_t nonce[16]; }
-    motor_cmd_t;
-
-static void on_command(popopx_t *ctx, const popopx_msg_t *msg, void *user)
-{
-    motor_cmd_t cmd;
-    if (popopx_msg_read(msg, &cmd, sizeof cmd) != sizeof cmd)
-        return;
-    if (!popopx_scope_allows(msg, "actuate:motor1"))
-        return;                              /* belt-and-braces; core enforces too */
-
-    switch (cmd.op) {
-    case 0x01:                               /* SET_DUTY */
-        if (cmd.duty_permille > 1000) break;
-        motor_set_duty(cmd.duty_permille);
-        audit_append(cmd.nonce, cmd.duty_permille, popopx_crl_epoch(ctx));
-        popopx_publish(ctx, "plant/motor1/ack", cmd.nonce, sizeof cmd.nonce, 0);
-        break;
-    case 0x02:                               /* STOP — never gated by queue state */
-        motor_stop();
-        break;
-    default:
-        break;
-    }
-}
-
-int app_popopx_start(void)
-{
-    const popopx_config_t cfg = {
-        .max_packet_size = POPOPX_MAX_PACKET_SIZE,
-        .queue_depth     = POPOPX_QUEUE_DEPTH,
-        .rx_buffer       = g_popopx_rx,    .rx_len    = sizeof g_popopx_rx,
-        .tx_buffer       = g_popopx_tx,    .tx_len    = sizeof g_popopx_tx,
-        .queue_buffer    = g_popopx_queue, .queue_len = sizeof g_popopx_queue,
-        .flags = POPOPX_F_CRL | POPOPX_F_PERSIST_QUEUE | POPOPX_F_SECURE_STORE,
-    };
-    const popopx_port_t port = popopx_port_stm32h5(POPOPX_RNG_HW, POPOPX_NVM_OBK);
-
-    if (popopx_init(&cfg, &port, &g_ctx) != POPX_OK)
-        return -1;
-
-    popopx_grant_t grant;
-    if (popopx_grant_load(&grant) != POPX_OK)
-        return -2;                           /* run the provisioning flow first */
-    if (popopx_authorize(g_ctx, &grant) != POPX_OK)
-        return -3;                           /* signature, scope or CRL rejected */
-
-    popopx_subscribe(g_ctx, "plant/motor1/cmd", on_command, NULL);
-    return popopx_connect(g_ctx, "popx://can/0", 2000) == POPX_OK ? 0 : -4;
-}
-`,
+      code: "/*\n * PECS v1.0 - STM32 commercial reference - standalone CMSIS demo.\n *\n * No CubeMX project, no ST HAL: the board layer (ports/stm32) clocks the\n * part at its reset default, brings up a 115200 console UART, the hardware\n * RNG and a 1 kHz SysTick, then this file runs the full PECS self-test:\n *\n *   identity generate -> self-issued credential (issue + verify) ->\n *   Noise XX m1..m3 with identity binding -> one sealed record each way.\n *\n * Output goes to the UART; the LED blinks while waiting. The application\n * never allocates: everything lives in fixed caller-owned structures.\n *\n * SPDX-License-Identifier: MIT\n * Copyright (c) 2026 POPOPX\n */\n#include <stdint.h>\n#include <string.h>\n\n#include \"popopx/pecs.h\"\n#include \"popopx_stm32.h\"\n\nstatic void out_str(const char *s)\n{\n    popopx_stm32_uart_write(s, strlen(s));\n}\n\nstatic void out_hex(const uint8_t *b, size_t n)\n{\n    static const char digits[] = \"0123456789abcdef\";\n    char line[65];\n    size_t i;\n\n    if (n > sizeof(line) / 2)\n        n = sizeof(line) / 2;\n    for (i = 0; i < n; i++) {\n        line[2 * i] = digits[b[i] >> 4];\n        line[2 * i + 1] = digits[b[i] & 0x0f];\n    }\n    line[2 * n] = '\\0';\n    out_str(line);\n}\n\nstatic void out_hex_u64(uint64_t v)\n{\n    char line[17];\n    int i;\n\n    for (i = 15; i >= 0; i--) {\n        line[i] = \"0123456789abcdef\"[v & 0x0fu];\n        v >>= 4;\n    }\n    line[16] = '\\0';\n    out_str(line);\n}\n\nstatic void out_dec(int v)\n{\n    char line[12];\n    int i = 11;\n    unsigned u = v < 0 ? (unsigned)(-v) : (unsigned)v;\n\n    line[i] = '\\0';\n    do {\n        line[--i] = (char)('0' + u % 10u);\n        u /= 10u;\n    } while (u);\n    if (v < 0)\n        line[--i] = '-';\n    out_str(&line[i]);\n}\n\nstatic void delay_ms(uint32_t ms)\n{\n    uint64_t start = popopx_stm32_millis();\n\n    while (popopx_stm32_millis() - start < ms)\n        ;\n}\n\nstatic void fail_loop(void)\n{\n    for (;;) {\n        popopx_stm32_led(1);\n        delay_ms(100);\n        popopx_stm32_led(0);\n        delay_ms(100);\n    }\n}\n\nstatic int bench_session(const popopx_identity *id)\n{\n    popopx_session ini, res;\n    uint8_t m[320], p[128], ct[64], pt[64], back[64];\n    uint8_t aad[4] = {0xa1, 0xb2, 0xc3, 0xd4};\n    uint8_t remote[32];\n    size_t l, pl, cl, bl;\n\n    if (popopx_session_init(&ini, POPOPX_ROLE_INITIATOR, id) != POPOPX_OK ||\n        popopx_session_init(&res, POPOPX_ROLE_RESPONDER, id) != POPOPX_OK)\n        return -1;\n    if (popopx_session_write(&ini, m, sizeof(m), NULL, 0, &l) != POPOPX_OK ||\n        popopx_session_read(&res, m, l, p, sizeof(p), &pl) != POPOPX_OK)\n        return -2;\n    if (popopx_session_write(&res, m, sizeof(m), NULL, 0, &l) != POPOPX_OK ||\n        popopx_session_read(&ini, m, l, p, sizeof(p), &pl) != POPOPX_OK)\n        return -3;\n    if (popopx_session_write(&ini, m, sizeof(m), NULL, 0, &l) != POPOPX_OK ||\n        popopx_session_read(&res, m, l, p, sizeof(p), &pl) != POPOPX_OK)\n        return -4;\n    if (popopx_session_write(&ini, m, sizeof(m), NULL, 0, &l) != POPOPX_OK ||\n        popopx_session_read(&res, m, l, p, sizeof(p), &pl) != POPOPX_OK)\n        return -5;\n    if (popopx_session_write(&res, m, sizeof(m), NULL, 0, &l) != POPOPX_OK ||\n        popopx_session_read(&ini, m, l, p, sizeof(p), &pl) != POPOPX_OK)\n        return -6;\n    if (popopx_session_remote_identity(&ini, remote) != POPOPX_OK ||\n        memcmp(remote, id->pub, 32) != 0)\n        return -7;\n    if (popopx_session_seal(&ini, aad, sizeof(aad), (const uint8_t *)\"temp\", 4,\n                            ct, sizeof(ct), &cl) != POPOPX_OK ||\n        popopx_session_open(&res, 0, aad, sizeof(aad), ct, cl, back,\n                            sizeof(back), &bl) != POPOPX_OK ||\n        bl != 4 || memcmp(back, \"temp\", 4) != 0)\n        return -8;\n    if (popopx_session_seal(&res, aad, sizeof(aad), (const uint8_t *)\"ok\", 2,\n                            ct, sizeof(ct), &cl) != POPOPX_OK ||\n        popopx_session_open(&ini, 0, aad, sizeof(aad), ct, cl, pt, sizeof(pt),\n                            &bl) != POPOPX_OK ||\n        bl != 2 || memcmp(pt, \"ok\", 2) != 0)\n        return -9;\n    popopx_session_wipe(&ini);\n    popopx_session_wipe(&res);\n    return 0;\n}\n\nint main(void)\n{\n    popopx_identity id;\n    popopx_credential cred, checked;\n    uint8_t cred_buf[PECS_CRED_MAX_SIZE];\n    size_t cred_len = 0;\n    int rc;\n\n    if (popopx_stm32_init() != 0)\n        fail_loop();\n    popopx_pal_set(popopx_pal_stm32());\n\n    out_str(\"\\r\\nPECS v1.0 on \");\n    out_str(popopx_stm32_name());\n    out_str(\"\\r\\n\");\n\n    rc = popopx_identity_generate(&id);\n    if (rc != POPOPX_OK) {\n        out_str(\"identity: entropy failure\\r\\n\");\n        fail_loop();\n    }\n    out_str(\"node_id=\");\n    out_hex_u64(popopx_node_id(id.pub));\n    out_str(\"\\r\\npublic=\");\n    out_hex(id.pub, 32);\n    out_str(\"\\r\\n\");\n\n    memset(&cred, 0, sizeof(cred));\n    memcpy(cred.subject, id.pub, 32);\n    cred.capabilities = PECS_CAP_MESSAGE | PECS_CAP_ROUTE;\n    cred.serial = 1;\n    cred.not_before = 0;\n    cred.not_after = 0; /* no wall clock on this board */\n    cred.label_len = 9;\n    memcpy(cred.label, \"stm32demo\", 9);\n    rc = popopx_credential_issue(&id, &cred, cred_buf, sizeof(cred_buf),\n                                 &cred_len);\n    if (rc == POPOPX_OK)\n        rc = popopx_credential_verify(&checked, cred_buf, cred_len, id.pub,\n                                      0);\n    out_str(\"self-credential: \");\n    out_str(rc == POPOPX_OK ? \"ok\" : \"FAIL\");\n    if (rc == POPOPX_OK) {\n        out_str(\" (\");\n        out_dec((int)cred_len);\n        out_str(\" bytes)\");\n    }\n    out_str(\"\\r\\n\");\n\n    rc = bench_session(&id);\n    out_str(\"session loopback: \");\n    out_str(rc == 0 ? \"ok\" : \"FAIL\");\n    if (rc != 0) {\n        out_str(\" (\");\n        out_dec(rc);\n        out_str(\")\");\n    }\n    out_str(\"\\r\\n\");\n\n    out_str(\"self-test done; heartbeat on\\r\\n\");\n    for (;;) {\n        popopx_stm32_led(1);\n        delay_ms(500);\n        popopx_stm32_led(0);\n        delay_ms(500);\n    }\n}\n",
+    },
+    {
+      name: "ports/stm32/include/popopx_stm32.h",
+      lang: "c",
+      code: "/*\n * PECS v1.0 - STM32 board support interface (CMSIS, no ST HAL required).\n *\n * One implementation is built per family: STM32F407 (Cortex-M4) or\n * STM32H563 (Cortex-M33, secure-world build). The demo application only\n * talks to this interface plus the PECS core.\n *\n * SPDX-License-Identifier: MIT\n * Copyright (c) 2026 POPOPX\n */\n#ifndef POPOPX_STM32_H\n#define POPOPX_STM32_H\n\n#include <stddef.h>\n#include <stdint.h>\n\n#include \"popopx/pecs.h\"\n\n/* Clocks, console UART (115200 8N1), hardware RNG and SysTick (1 kHz tied\n * to SystemCoreClock). UART: F407 = USART2 PA2/PA3, H563 = USART3 PD8/PD9.\n * LED: F407 = PD12, H563 = PB0. Returns 0 on success. */\nint popopx_stm32_init(void);\n\n/* Hardware entropy (RNG peripheral). 0 and a full buffer on success. */\nint popopx_stm32_entropy(void *ctx, uint8_t *buf, size_t len);\n\n/* Monotonic milliseconds (SysTick, wrap-extended to 64 bits). */\nuint64_t popopx_stm32_millis(void);\n\n/* Blocking console write. */\nvoid popopx_stm32_uart_write(const char *s, size_t len);\n\nvoid popopx_stm32_led(int on);\n\nconst char *popopx_stm32_name(void);\n\n/* PAL vtable wired to the functions above. */\nconst popopx_pal *popopx_pal_stm32(void);\n\n#endif /* POPOPX_STM32_H */\n",
+    },
+  ],
+  nordic: [
+    {
+      name: "CMakeLists.txt",
+      lang: "cmake",
+      code: "# PECS v1.1 - nRF52840 (Zephyr) UART bench link example.\n# SPDX-License-Identifier: MIT\n# Copyright (c) 2026 POPOPX\ncmake_minimum_required(VERSION 3.20.0)\n\nfind_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})\nproject(pecs_nrf52 LANGUAGES C)\n\nset(PECS_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)\n\ntarget_sources(app PRIVATE\n    src/main.c\n\n    ${PECS_ROOT}/core/chacha20poly1305.c\n    ${PECS_ROOT}/core/credential.c\n    ${PECS_ROOT}/core/curve25519.c\n    ${PECS_ROOT}/core/d2d.c\n    ${PECS_ROOT}/core/ed25519.c\n    ${PECS_ROOT}/core/hmac.c\n    ${PECS_ROOT}/core/identity.c\n    ${PECS_ROOT}/core/ota.c\n    ${PECS_ROOT}/core/pairing.c\n    ${PECS_ROOT}/core/pal.c\n    ${PECS_ROOT}/core/popopx.c\n    ${PECS_ROOT}/core/replay.c\n    ${PECS_ROOT}/core/revocation.c\n    ${PECS_ROOT}/core/ringbuf.c\n    ${PECS_ROOT}/core/secure_storage.c\n    ${PECS_ROOT}/core/session.c\n    ${PECS_ROOT}/core/sha256.c\n    ${PECS_ROOT}/core/sha512.c\n    ${PECS_ROOT}/core/storage.c\n\n    ${PECS_ROOT}/pal/zephyr/pal_zephyr.c\n)\n\ntarget_include_directories(app PRIVATE ${PECS_ROOT}/include)\n",
+    },
+    {
+      name: "prj.conf",
+      lang: "ini",
+      code: "# PECS v1.1 - nRF52840 example configuration.\nCONFIG_ENTROPY_GENERATOR=y\nCONFIG_MAIN_STACK_SIZE=8192\nCONFIG_SERIAL=y\n",
+    },
+    {
+      name: "nrf52840dk_nrf52840.overlay",
+      lang: "c",
+      code: "/* PECS D2D bench link runs on UART1 (board default pin routing). */\n&uart1 {\n\tstatus = \"okay\";\n\tcurrent-speed = <115200>;\n};\n",
+    },
+    {
+      name: "src/main.c",
+      lang: "c",
+      code: "/*\n * PECS v1.1 - nRF52840 (Zephyr) UART bench link.\n *\n * Brings up the high-level API with a RAM credential store and a polling\n * UART transport: 2-byte little-endian length prefix + one complete D2D\n * frame per packet. The board console (UART0) stays free for logging.\n *\n * SPDX-License-Identifier: MIT\n * Copyright (c) 2026 POPOPX\n */\n#include <string.h>\n\n#include <zephyr/device.h>\n#include <zephyr/drivers/uart.h>\n#include <zephyr/kernel.h>\n\n#include \"popopx/pecs_pal.h\"\n#include \"popopx/popopx.h\"\n\n#define LINK_UART DEVICE_DT_GET(DT_NODELABEL(uart1))\n\ntypedef struct uart_link {\n    const struct device *uart;\n    uint8_t hdr[2];\n    size_t hdr_len;\n    size_t need;\n    uint8_t frame[PECS_MAX_FRAME_SIZE];\n    size_t fill;\n} uart_link;\n\nstatic uart_link g_link;\nstatic popopx_transport g_tx;\nstatic popopx_memstore g_memstore;\nstatic popopx_storage g_storage;\nstatic popopx_identity g_identity;\nstatic popopx g_peers;\n\nstatic int uart_send(void *ctx, uint8_t link, const uint8_t *frame, size_t len)\n{\n    uart_link *u = (uart_link *)ctx;\n\n    (void)link;\n    if (len == 0 || len > PECS_MAX_FRAME_SIZE)\n        return -1;\n    uart_poll_out(u->uart, (uint8_t)(len & 0xff));\n    uart_poll_out(u->uart, (uint8_t)(len >> 8));\n    for (size_t i = 0; i < len; i++)\n        uart_poll_out(u->uart, frame[i]);\n    return 0;\n}\n\nstatic void rx_byte(uart_link *u, uint8_t b)\n{\n    if (u->hdr_len < 2) {\n        u->hdr[u->hdr_len++] = b;\n        if (u->hdr_len == 2) {\n            u->need = (size_t)u->hdr[0] | ((size_t)u->hdr[1] << 8);\n            u->fill = 0;\n            if (u->need == 0 || u->need > PECS_MAX_FRAME_SIZE)\n                u->hdr_len = 0; /* desync: wait for the next header */\n        }\n        return;\n    }\n    u->frame[u->fill++] = b;\n    if (u->fill == u->need) {\n        (void)popopx_transport_receive(&g_peers, 1, u->frame, u->fill);\n        u->hdr_len = 0;\n    }\n}\n\nstatic void uart_pump(void)\n{\n    uint8_t c;\n\n    while (uart_poll_in(g_link.uart, &c) == 0)\n        rx_byte(&g_link, c);\n}\n\nstatic void drain_events(void)\n{\n    popopx_event ev;\n\n    while (popopx_poll(&g_peers, &ev) == POPOPX_OK &&\n           ev.type != POPOPX_EVENT_NONE) {\n        switch (ev.type) {\n        case POPOPX_EVENT_PEER_UP:\n            printk(\"peer up: %016llx\\n\", (unsigned long long)ev.peer);\n            break;\n        case POPOPX_EVENT_PEER_DOWN:\n            printk(\"peer down: %016llx\\n\", (unsigned long long)ev.peer);\n            break;\n        case POPOPX_EVENT_MESSAGE:\n            printk(\"msg [%s] %u bytes\\n\", ev.topic,\n                   (unsigned)ev.payload_len);\n            break;\n        default:\n            break;\n        }\n    }\n}\n\nint main(void)\n{\n    popopx_config cfg;\n\n    if (!device_is_ready(LINK_UART)) {\n        printk(\"uart1 not ready\\n\");\n        return 0;\n    }\n    popopx_pal_set(popopx_pal_zephyr());\n    g_link.uart = LINK_UART;\n    g_tx.send = uart_send;\n    g_tx.ctx = &g_link;\n    popopx_memstore_init(&g_memstore, &g_storage);\n\n    if (popopx_identity_generate(&g_identity) != POPOPX_OK) {\n        printk(\"entropy failure\\n\");\n        return 0;\n    }\n    memset(&cfg, 0, sizeof(cfg));\n    cfg.identity = &g_identity;\n    cfg.transport = &g_tx;\n    cfg.storage = &g_storage;\n    cfg.policy_caps = PECS_CAP_MESSAGE;\n    cfg.link = 1;\n    if (popopx_init(&g_peers, &cfg) != POPOPX_OK) {\n        printk(\"popopx_init failed\\n\");\n        return 0;\n    }\n    (void)popopx_subscribe(&g_peers, \"demo\");\n    printk(\"pecs nrf52 demo: node %016llx\\n\",\n           (unsigned long long)popopx_node_id(g_identity.pub));\n\n    for (;;) {\n        uart_pump();\n        drain_events();\n        k_sleep(K_MSEC(10));\n    }\n}\n",
+    },
+  ],
+  rp2040: [
+    {
+      name: "CMakeLists.txt",
+      lang: "cmake",
+      code: "# PECS v1.1 - RP2040 UART bench link example.\n# SPDX-License-Identifier: MIT\n# Copyright (c) 2026 POPOPX\ncmake_minimum_required(VERSION 3.13)\n\nif(NOT PICO_SDK_PATH AND DEFINED ENV{PICO_SDK_PATH})\n  set(PICO_SDK_PATH \"$ENV{PICO_SDK_PATH}\")\nendif()\nif(NOT PICO_SDK_PATH)\n  message(FATAL_ERROR \"PICO_SDK_PATH is not set; pass -DPICO_SDK_PATH=... or export it\")\nendif()\n\ninclude(\"${PICO_SDK_PATH}/external/pico_sdk_import.cmake\")\n\nproject(pecs_rp2040 LANGUAGES C CXX ASM)\n\nset(CMAKE_C_STANDARD 11)\nset(CMAKE_C_STANDARD_REQUIRED ON)\n\npico_sdk_init()\n\nset(PECS_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)\n\nadd_executable(pecs_rp2040\n    src/main.c\n\n    ${PECS_ROOT}/core/chacha20poly1305.c\n    ${PECS_ROOT}/core/credential.c\n    ${PECS_ROOT}/core/curve25519.c\n    ${PECS_ROOT}/core/d2d.c\n    ${PECS_ROOT}/core/ed25519.c\n    ${PECS_ROOT}/core/hmac.c\n    ${PECS_ROOT}/core/identity.c\n    ${PECS_ROOT}/core/ota.c\n    ${PECS_ROOT}/core/pairing.c\n    ${PECS_ROOT}/core/pal.c\n    ${PECS_ROOT}/core/popopx.c\n    ${PECS_ROOT}/core/replay.c\n    ${PECS_ROOT}/core/revocation.c\n    ${PECS_ROOT}/core/ringbuf.c\n    ${PECS_ROOT}/core/secure_storage.c\n    ${PECS_ROOT}/core/session.c\n    ${PECS_ROOT}/core/sha256.c\n    ${PECS_ROOT}/core/sha512.c\n    ${PECS_ROOT}/core/storage.c\n\n    ${PECS_ROOT}/pal/baremetal/pal_baremetal.c\n)\n\ntarget_include_directories(pecs_rp2040 PRIVATE ${PECS_ROOT}/include)\ntarget_link_libraries(pecs_rp2040 pico_stdlib hardware_uart hardware_gpio)\n\n# Console on UART0, D2D bench link on UART1 (GP4 TX / GP5 RX).\npico_enable_stdio_usb(pecs_rp2040 0)\npico_enable_stdio_uart(pecs_rp2040 1)\npico_add_extra_outputs(pecs_rp2040)\n",
+    },
+    {
+      name: "src/main.c",
+      lang: "c",
+      code: "/*\n * PECS v1.1 - RP2040 UART bench link.\n *\n * High-level API on the bare-metal PAL: hardware RNG for entropy, the 64-bit\n * microsecond timer for ticks, a RAM credential store, and a UART1 transport\n * (2-byte little-endian length + one complete D2D frame per packet).\n * Console output goes over UART0; the link uses UART1 (GP4/GP5).\n *\n * SPDX-License-Identifier: MIT\n * Copyright (c) 2026 POPOPX\n */\n#include <stdio.h>\n#include <string.h>\n\n#include \"hardware/gpio.h\"\n#include \"hardware/uart.h\"\n#include \"pico/rand.h\"\n#include \"pico/stdlib.h\"\n\n#include \"popopx/pecs_pal.h\"\n#include \"popopx/popopx.h\"\n\n#define LINK_UART uart1\n#define LINK_TX_PIN 4\n#define LINK_RX_PIN 5\n\ntypedef struct uart_link {\n    uint8_t hdr[2];\n    size_t hdr_len;\n    size_t need;\n    uint8_t frame[PECS_MAX_FRAME_SIZE];\n    size_t fill;\n} uart_link;\n\nstatic uart_link g_link;\nstatic popopx_transport g_tx;\nstatic popopx_memstore g_memstore;\nstatic popopx_storage g_storage;\nstatic popopx_identity g_identity;\nstatic popopx g_peers;\n\nstatic int uart_send(void *ctx, uint8_t link, const uint8_t *frame, size_t len)\n{\n    (void)ctx;\n    (void)link;\n    if (len == 0 || len > PECS_MAX_FRAME_SIZE)\n        return -1;\n    uart_putc_raw(LINK_UART, (char)(len & 0xff));\n    uart_putc_raw(LINK_UART, (char)(len >> 8));\n    uart_write_blocking(LINK_UART, frame, len);\n    return 0;\n}\n\nstatic void rx_byte(uart_link *u, uint8_t b)\n{\n    if (u->hdr_len < 2) {\n        u->hdr[u->hdr_len++] = b;\n        if (u->hdr_len == 2) {\n            u->need = (size_t)u->hdr[0] | ((size_t)u->hdr[1] << 8);\n            u->fill = 0;\n            if (u->need == 0 || u->need > PECS_MAX_FRAME_SIZE)\n                u->hdr_len = 0; /* desync: wait for the next header */\n        }\n        return;\n    }\n    u->frame[u->fill++] = b;\n    if (u->fill == u->need) {\n        (void)popopx_transport_receive(&g_peers, 1, u->frame, u->fill);\n        u->hdr_len = 0;\n    }\n}\n\nstatic void uart_pump(void)\n{\n    while (uart_is_readable(LINK_UART))\n        rx_byte(&g_link, (uint8_t)uart_getc(LINK_UART));\n}\n\nstatic int rp_entropy(void *ctx, uint8_t *buf, size_t len)\n{\n    (void)ctx;\n    while (len) {\n        uint32_t v = get_rand_32();\n        size_t n = len < sizeof(v) ? len : sizeof(v);\n\n        memcpy(buf, &v, n);\n        buf += n;\n        len -= n;\n    }\n    return 0;\n}\n\nstatic uint64_t rp_time_ms(void *ctx)\n{\n    (void)ctx;\n    return time_us_64() / 1000u;\n}\n\nstatic void drain_events(void)\n{\n    popopx_event ev;\n\n    while (popopx_poll(&g_peers, &ev) == POPOPX_OK &&\n           ev.type != POPOPX_EVENT_NONE) {\n        switch (ev.type) {\n        case POPOPX_EVENT_PEER_UP:\n            printf(\"peer up: %016llx\\n\", (unsigned long long)ev.peer);\n            break;\n        case POPOPX_EVENT_PEER_DOWN:\n            printf(\"peer down: %016llx\\n\", (unsigned long long)ev.peer);\n            break;\n        case POPOPX_EVENT_MESSAGE:\n            printf(\"msg [%s] %u bytes\\n\", ev.topic,\n                   (unsigned)ev.payload_len);\n            break;\n        default:\n            break;\n        }\n    }\n}\n\nint main(void)\n{\n    popopx_config cfg;\n\n    stdio_init_all();\n    popopx_pal_baremetal_set_entropy(rp_entropy, NULL);\n    popopx_pal_baremetal_set_time(rp_time_ms, NULL);\n    popopx_pal_set(popopx_pal_baremetal());\n\n    uart_init(LINK_UART, 115200);\n    gpio_set_function(LINK_TX_PIN, GPIO_FUNC_UART);\n    gpio_set_function(LINK_RX_PIN, GPIO_FUNC_UART);\n\n    g_tx.send = uart_send;\n    g_tx.ctx = &g_link;\n    popopx_memstore_init(&g_memstore, &g_storage);\n\n    if (popopx_identity_generate(&g_identity) != POPOPX_OK) {\n        printf(\"entropy failure\\n\");\n        return 0;\n    }\n    memset(&cfg, 0, sizeof(cfg));\n    cfg.identity = &g_identity;\n    cfg.transport = &g_tx;\n    cfg.storage = &g_storage;\n    cfg.policy_caps = PECS_CAP_MESSAGE;\n    cfg.link = 1;\n    if (popopx_init(&g_peers, &cfg) != POPOPX_OK) {\n        printf(\"popopx_init failed\\n\");\n        return 0;\n    }\n    (void)popopx_subscribe(&g_peers, \"demo\");\n    printf(\"pecs rp2040 demo: node %016llx\\n\",\n           (unsigned long long)popopx_node_id(g_identity.pub));\n\n    for (;;) {\n        uart_pump();\n        drain_events();\n        sleep_ms(10);\n    }\n}\n",
     },
   ],
   d2d: [
     {
-      name: "sensor_temp.c",
+      name: "d2d_tx.c",
       lang: "c",
-      code: `/* ESP32-S3 · temperature sensor · talks straight to the fan node over BLE. */
-#include "popopx.h"
-#include "popopx_port_espidf.h"
+      code: `#include <string.h>
 
-static popopx_t *g_ctx;
+#include "popopx/pecs.h"
 
-void sensor_start(void)
+/* A link that can carry one complete frame (BLE GATT, UART, CAN, ...). */
+static int link_send(void *ctx, const uint8_t *frame, size_t len);
+
+int send_temperature(popopx_session *session, popopx_router *router,
+                     uint64_t self, uint64_t peer, int32_t millicelsius)
 {
-    const popopx_config_t cfg = POPOPX_CONFIG_DEFAULT_LITE();
-    popopx_init(&cfg, popopx_port_auto(), &g_ctx);
-
-    popopx_grant_t grant;
-    popopx_grant_load(&grant);
-    popopx_authorize(g_ctx, &grant);         /* scopes include d2d:direct */
-
-    /* The grant carries both static keys, so no edge or broker is involved. */
-    if (popopx_connect(g_ctx, "popx://ble/POPX-4C1A-9D02-77BE", 8000) != POPX_OK)
-        return;                              /* fall back to the edge path */
-
-    int32_t millicelsius = read_temp_millicelsius();
-    popopx_publish(g_ctx, "d2d/floor1/fan1/setpoint", &millicelsius,
-                   sizeof millicelsius, POPOPX_FLAG_D2D);
-}
-`,
-    },
-    {
-      name: "fan_controller.c",
-      lang: "c",
-      code: `/* STM32H5 · fan controller · listens for sibling sessions on BLE + CAN. */
-#include "popopx.h"
-#include "popopx_port_stm32h5.h"
-
-static popopx_t *g_ctx;
-
-static void on_setpoint(popopx_t *ctx, const popopx_msg_t *msg, void *user)
-{
-    int32_t millicelsius;
-    if (popopx_msg_read_i32(msg, &millicelsius) != POPX_OK)
-        return;
-    fan_set_target(millicelsius);            /* grant + CRL already verified */
-}
-
-static void on_peer(popopx_t *ctx, const popopx_peer_t *peer, bool up)
-{
-    log_peer(peer->device_id, up ? "session-up" : "session-down");
-}
-
-int fan_start(void)
-{
-    const popopx_config_t cfg = POPOPX_CONFIG_DEFAULT_LITE();
-    cfg.flags |= POPOPX_F_D2D_LISTEN;
-    popopx_init(&cfg, popopx_port_stm32h5(POPOPX_RNG_HW, POPOPX_NVM_OBK), &g_ctx);
-
-    popopx_grant_t grant;
-    popopx_grant_load(&grant);
-    popopx_authorize(g_ctx, &grant);         /* both sibling keys are in scope */
-
-    popopx_subscribe(g_ctx, "d2d/floor1/fan1/setpoint", on_setpoint, NULL);
-    popopx_listen(g_ctx, "popx://ble", on_peer, NULL);
-
-    for (;;)
-        popopx_poll(g_ctx, 1000);            /* sessions survive edge outages */
-}
-`,
-    },
-  ],
-  gateway: [
-    {
-      name: "src/main.c",
-      lang: "c",
-      code: `/* Raspberry Pi 5 · ARM64 Embedded Linux · plant-edge gateway */
-#include "popopx.h"
-#include "popopx_port_linux.h"
-#include <signal.h>
-
-static popopx_t *g_ctx;
-static volatile sig_atomic_t g_stop;
-
-static void on_uplink(popopx_t *ctx, const popopx_msg_t *msg, void *user)
-{
-    /* Same payload, same identity — relayed, never decrypted by any cloud. */
-    popopx_publish(ctx, "fleet/plant1/uplink", msg->data, msg->len,
-                   POPOPX_FLAG_STORE_FORWARD);
-}
-
-static void on_crl(popopx_t *ctx, const popopx_crl_t *crl, void *user)
-{
-    log_info("CRL epoch %u · %zu entries", crl->epoch, crl->count);
-}
-
-int main(void)
-{
-    const popopx_config_t cfg = {
-        .max_packet_size = 1024,
-        .queue_depth     = 64,
-        .rx_buffer       = NULL,             /* Linux adapter may allocate */
-        .tx_buffer       = NULL,
-        .queue_buffer    = NULL,
-        .flags = POPOPX_F_ALLOW_MALLOC | POPOPX_F_CRL |
-                 POPOPX_F_PERSIST_QUEUE | POPOPX_F_METRICS,
+    uint8_t plain[8], ct[PECS_MAX_ENCRYPTED_PAYLOAD];
+    uint8_t hdr[PECS_D2D_HEADER_SIZE], frame[PECS_MAX_FRAME_SIZE];
+    popopx_d2d_frame f = {
+        .type = PECS_FRAME_DATA,
+        .flags = PECS_FRAME_FLAG_ENCRYPTED,
+        .ttl = PECS_MAX_TTL,
+        .src = self,
+        .dst = peer,
+        .seq = popopx_session_next_tx_seq(session),
     };
-    const popopx_port_t port = popopx_port_linux(/*data_dir=*/"/var/lib/popopx");
+    size_t ct_len = 0, flen = 0;
 
-    if (popopx_init(&cfg, &port, &g_ctx) != POPX_OK)
-        return 1;
+    memcpy(plain, &millicelsius, sizeof(plain));
+    if (popopx_d2d_header_write(hdr, &f) != PECS_D2D_HEADER_SIZE)
+        return POPOPX_ERR_ARG;
+    hdr[5] = 0;                    /* TTL byte is AAD-zeroed on both ends */
 
-    popopx_grant_t grant;
-    if (popopx_grant_load(&grant) != POPX_OK) {
-        fprintf(stderr, "run: popopx-provision --qr\\n");
-        return 2;
-    }
-    popopx_authorize(g_ctx, &grant);
+    if (popopx_session_seal(session, hdr, sizeof(hdr), plain, sizeof(plain),
+                            ct, sizeof(ct), &ct_len) != POPOPX_OK)
+        return POPOPX_ERR_CRYPTO;
 
-    popopx_on_crl(g_ctx, on_crl, NULL);
-    popopx_subscribe(g_ctx, "plant/+/telemetry", on_uplink, NULL);
-    popopx_listen(g_ctx, "popx://eth0", NULL, NULL);
+    f.payload = ct;
+    f.payload_len = (uint16_t)ct_len;
+    flen = popopx_d2d_header_write(frame, &f);
+    memcpy(frame + flen, ct, ct_len);
+    flen += ct_len;
 
-    while (!g_stop)
-        popopx_poll(g_ctx, 200);             /* drains the durable queue */
-
-    popopx_deinit(g_ctx);
-    return 0;
+    /* Local injection: the router applies TTL + routes and calls link_send. */
+    return popopx_router_handle(router, -1, frame, flen);
 }
 `,
     },
     {
-      name: "CMakeLists.txt",
-      lang: "cmake",
-      code: `cmake_minimum_required(VERSION 3.22)
-project(plant_gateway C)
+      name: "d2d_rx.c",
+      lang: "c",
+      code: `#include <string.h>
 
-set(CMAKE_C_STANDARD 11)
-set(CMAKE_C_STANDARD_REQUIRED ON)
-add_compile_options(-Os -ffunction-sections -fdata-sections)
+#include "popopx/pecs.h"
 
-add_subdirectory(third_party/popopx)
+int receive_temperature(popopx_router *router, popopx_session *session,
+                        int32_t *millicelsius)
+{
+    uint8_t frame[PECS_MAX_FRAME_SIZE], aad[PECS_D2D_HEADER_SIZE];
+    uint8_t plain[PECS_MAX_ENCRYPTED_PAYLOAD];
+    popopx_d2d_frame f;
+    size_t flen = 0, plen = 0;
 
-add_executable(plant_gateway src/main.c)
-target_link_libraries(plant_gateway PRIVATE popopx::embedded)
+    if (popopx_router_poll(router, frame, sizeof(frame), &flen) != POPOPX_OK)
+        return POPOPX_ERR_EMPTY;
+    if (popopx_d2d_parse(&f, frame, flen) != POPOPX_OK)
+        return POPOPX_ERR_ARG;
+    if (f.type != PECS_FRAME_DATA ||
+        !(f.flags & PECS_FRAME_FLAG_ENCRYPTED))
+        return POPOPX_ERR_ARG;
 
-install(TARGETS plant_gateway RUNTIME DESTINATION bin)
+    memcpy(aad, frame, sizeof(aad));
+    aad[5] = 0;
+    if (popopx_session_open(session, f.seq, aad, sizeof(aad), f.payload,
+                            f.payload_len, plain, sizeof(plain),
+                            &plen) != POPOPX_OK)
+        return POPOPX_ERR_AUTH;
+    if (plen != sizeof(*millicelsius))
+        return POPOPX_ERR_ARG;
+
+    memcpy(millicelsius, plain, sizeof(*millicelsius));
+    return POPOPX_OK;
+}
 `,
     },
   ],
@@ -313,63 +169,115 @@ install(TARGETS plant_gateway RUNTIME DESTINATION bin)
 export const quickstartSteps: { id: string; code: string; lang: CodeLang; file: string }[] = [
   {
     id: "init",
+    file: "node.c",
     lang: "c",
-    file: "main.c",
-    code: `#include "popopx.h"
+    code: `#include "popopx/popopx.h"
 
-static uint8_t rx[2 * 512], tx[2 * 512], queue[POPOPX_QUEUE_DEPTH * 512];
-static popopx_t *ctx;
+static popopx_identity id;
+static popopx h;
 
-const popopx_config_t cfg = {
-    .max_packet_size = 512,
-    .queue_depth     = POPOPX_QUEUE_DEPTH,
-    .rx_buffer       = rx,    .rx_len    = sizeof rx,
-    .tx_buffer       = tx,    .tx_len    = sizeof tx,
-    .queue_buffer    = queue, .queue_len = sizeof queue,
-    .flags = POPOPX_F_CRL | POPOPX_F_PERSIST_QUEUE,
+int node_start(const popopx_transport *transport, popopx_storage *storage,
+               const uint8_t issuer_pub[32])
+{
+    popopx_pal_set(popopx_pal_posix());
+
+    if (popopx_identity_generate(&id) != POPOPX_OK)
+        return -1;
+
+    popopx_config cfg = {
+        .identity = &id,
+        .transport = transport,
+        .storage = storage,
+        .trust_anchor = issuer_pub,
+        .policy_caps = PECS_CAP_MESSAGE,
+        .crl_max_age_s = 7 * 24 * 3600,
+        .fail_closed = 1,
+        .link = 0,
+    };
+    return popopx_init(&h, &cfg);
+}
+`,
+  },
+  {
+    id: "pair",
+    file: "pair.c",
+    lang: "c",
+    code: `/* First boot only: publish popopx://pair?... and receive popopx://cred?... */
+static int qr_publish(void *ctx, const char *uri);
+static int qr_receive(void *ctx, char *uri, size_t cap, uint32_t timeout_ms);
+
+static const popopx_pair_bearer qr = {
+    .publish = qr_publish,
+    .receive = qr_receive,
 };
 
-popopx_status_t rc = popopx_init(&cfg, popopx_port_auto(), &ctx);
-/* No malloc, no global state, no threads started. */
+int node_pair(void)
+{
+    /* Verifies the credential against the pinned issuer, checks the
+       subject key binding, then persists it under PECS_STORE_KEY_PAIR. */
+    return popopx_pair(&h, &qr, 120000);
+}
 `,
   },
   {
     id: "connect",
+    file: "connect.c",
     lang: "c",
-    file: "main.c",
-    code: `popopx_grant_t grant;
-POPOPX_CHECK(popopx_grant_load(&grant));      /* provisioned on this device */
-POPOPX_CHECK(popopx_authorize(ctx, &grant));  /* Ed25519 verify, offline */
+    code: `static const uint8_t peer_pub[32] = {
+    /* Ed25519 public key of the phone or the sibling device */
+};
 
-popopx_status_t rc = popopx_connect(ctx, "popx://edge.lan:7443", 4000);
-/* Noise_XX_25519 · 3 flights · session keys never leave the device. */
+int node_connect(void)
+{
+    /* Drives Noise XX (32 / 80 / 48-byte messages), the 97-byte identity
+       bind, then exchanges and verifies the PC credential in both
+       directions. NULL reuses the credential learned by popopx_pair(). */
+    return popopx_connect(&h, peer_pub, NULL, 0);
+}
 `,
   },
   {
     id: "publish",
+    file: "app.c",
     lang: "c",
-    file: "main.c",
-    code: `int32_t level = read_tank_level();
+    code: `int app_publish(void)
+{
+    const char payload[] = "on";   /* topic header is inside the ciphertext */
+    return popopx_publish(&h, "lamp", payload, sizeof(payload) - 1);
+}
 
-popopx_status_t rc = popopx_publish(ctx, "plant/tank/level", &level,
-                                    sizeof level, POPOPX_FLAG_STORE_FORWARD);
-/* Frame is sealed with ChaCha20-Poly1305 and queued if the link is down. */
+int app_subscribe(void)
+{
+    return popopx_subscribe(&h, "lamp");
+}
 `,
   },
   {
-    id: "subscribe",
+    id: "poll",
+    file: "loop.c",
     lang: "c",
-    file: "main.c",
-    code: `static void on_setpoint(popopx_t *ctx, const popopx_msg_t *msg, void *user)
+    code: `void app_loop(void)
 {
-    /* Scope, expiry and CRL epoch were checked before this callback. */
-    apply_setpoint(msg);
+    popopx_event ev;
+
+    for (;;) {
+        if (popopx_poll(&h, &ev) != POPOPX_OK) {
+            /* transport / CRL / session failure */
+            break;
+        }
+        switch (ev.type) {
+        case POPOPX_EVENT_PEER_UP:
+            break;               /* ev.peer, ev.peer_pub */
+        case POPOPX_EVENT_MESSAGE:
+            handle(ev.topic, ev.payload, ev.payload_len);
+            break;               /* payload valid until the next poll */
+        case POPOPX_EVENT_PEER_DOWN:
+        case POPOPX_EVENT_NONE:
+        default:
+            break;
+        }
+    }
 }
-
-POPOPX_CHECK(popopx_subscribe(ctx, "plant/tank/setpoint", on_setpoint, NULL));
-
-for (;;)
-    popopx_poll(ctx, 1000);   /* drives retries, D2D sessions and queue drain */
 `,
   },
 ];
@@ -381,179 +289,162 @@ export const guideFiles: Record<GuideId, CodeFile[]> = {
       lang: "yaml",
       code: `dependencies:
   idf: ">=5.3"
-  popopx/embedded: "^1.0.0"
+  popopx/pecs:
+    path: ../popopx-embedded
 `,
     },
     {
-      name: "main/CMakeLists.txt",
-      lang: "cmake",
-      code: `idf_component_register(
-    SRCS "app_main.c"
-    INCLUDE_DIRS "."
-    REQUIRES popopx__embedded
-)
-`,
-    },
-    {
-      name: "terminal",
+      name: "build.sh",
       lang: "bash",
       code: `idf.py set-target esp32s3
+idf.py menuconfig      # Component config -> PECS
 idf.py build flash monitor
 `,
     },
   ],
-  stm32cube: [
+  stm32: [
     {
-      name: "Core/Inc/popopx_port.h",
+      name: "build.sh",
+      lang: "bash",
+      code: `scripts/fetch-cmsis.sh
+cmake -S examples/stm32 -B build-h563 -DPECS_STM32_BOARD=h563
+cmake --build build-h563
+`,
+    },
+    {
+      name: "main.c",
       lang: "c",
-      code: `#pragma once
-#include "popopx.h"
-#include "stm32h5xx_hal.h"
+      code: `#include "popopx/pecs.h"
+#include "popopx_stm32.h"
 
-/* CubeMX: enable RNG, ICACHE and one of UART4 / FDCAN1.
-   Provision the OBKey slot with the device seed before first boot. */
-static inline popopx_port_t popopx_port_board(void)
+int main(void)
 {
-    return popopx_port_stm32h5(POPOPX_RNG_HW, POPOPX_NVM_OBK);
+    popopx_pal_set(popopx_pal_stm32());
+    popopx_identity id;
+    return popopx_identity_generate(&id) == POPOPX_OK ? 0 : -1;
 }
 `,
     },
-    {
-      name: "CMakeLists.txt",
-      lang: "cmake",
-      code: `add_subdirectory(third_party/popopx)
-
-target_sources(\${PROJECT_NAME} PRIVATE
-    Core/Src/app_popopx.c
-    third_party/popopx/ports/stm32cube/popopx_port_stm32h5.c)
-
-target_include_directories(\${PROJECT_NAME} PRIVATE Core/Inc)
-target_link_libraries(\${PROJECT_NAME} PRIVATE popopx::embedded)
-`,
-    },
   ],
-  cmake: [
+  zephyr: [
     {
       name: "CMakeLists.txt",
       lang: "cmake",
-      code: `cmake_minimum_required(VERSION 3.22)
-project(firmware C)
+      code: `cmake_minimum_required(VERSION 3.20)
+find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+project(pecs_node)
 
-add_subdirectory(third_party/popopx)
-
-add_executable(firmware src/main.c)
-target_link_libraries(firmware PRIVATE popopx::embedded)
-target_compile_options(firmware PRIVATE -Os -Wall -Wextra)
+add_subdirectory(third_party/popopx-embedded popopx)
+target_include_directories(app PRIVATE
+    third_party/popopx-embedded/include)
+target_link_libraries(app PRIVATE pecs pecs_pal_zephyr)
 `,
     },
     {
-      name: "popopx_config.h",
-      lang: "c",
-      code: `#pragma once
-#define POPOPX_MAX_PACKET_SIZE      512
-#define POPOPX_QUEUE_DEPTH          24
-#define POPOPX_ENABLE_D2D           0
-#define POPOPX_ENABLE_CRL           1
-#define POPOPX_ENABLE_PERSIST_QUEUE 1
+      name: "prj.conf",
+      lang: "ini",
+      code: `CONFIG_ENTROPY_GENERATOR=y
+CONFIG_MAIN_STACK_SIZE=4096
 `,
     },
     {
-      name: "terminal",
+      name: "build.sh",
       lang: "bash",
-      code: `git submodule add https://github.com/popopx-chat/popopx-embedded-sdk \\
-  third_party/popopx
-cmake -B build -DCMAKE_TOOLCHAIN_FILE=arm-none-eabi.cmake
-cmake --build build
+      code: `west build -b nrf52840dk/nrf52840
+west flash
 `,
     },
   ],
 };
 
-export type LinkProfile = "wifi" | "ble" | "uart" | "can";
-
 export interface ConfigState {
-  packetSize: number;
-  queueDepth: number;
-  d2d: boolean;
-  crl: boolean;
-  persist: boolean;
-  metrics: boolean;
-  link: LinkProfile;
+  frameSize: number;
+  rxQueue: number;
+  routes: number;
+  links: number;
+  ttl: number;
+  handshake: number;
 }
 
 export const defaultConfig: ConfigState = {
-  packetSize: 512,
-  queueDepth: 24,
-  d2d: false,
-  crl: true,
-  persist: true,
-  metrics: false,
-  link: "wifi",
+  frameSize: 1024,
+  rxQueue: 8192,
+  routes: 16,
+  links: 4,
+  ttl: 16,
+  handshake: 256,
 };
 
-export const linkCost: Record<LinkProfile, { flash: number; ram: number }> = {
-  wifi: { flash: 9.6, ram: 1.2 },
-  ble: { flash: 6.1, ram: 0.9 },
-  uart: { flash: 1.4, ram: 0.2 },
-  can: { flash: 2.6, ram: 0.3 },
+/* Cortex-M4 (-Os, 32-bit) measurements. Router 8,504 B includes the default
+ * 8 KiB ring, 16 routes and 4 links, so 24 B remains outside those tables.
+ * Session 520 B, credential struct 200 B, CRL struct 760 B, identity 64 B. */
+const FIXED = {
+  routerBase: 24,
+  routeBytes: 16,
+  linkBytes: 8,
+  session: 520,
+  credential: 200,
+  crl: 760,
+  identity: 64,
+  peerSlot: 968,
+  pairing: 344,
+  subscription: 34,
+  ownCredential: 193,
+  apiScalars: 152,
 };
 
-export const liteEnvelope = { flash: 96, ram: 24 };
-export const fullEnvelope = { flash: 256, ram: 96 };
-
-export function estimateBudget(cfg: ConfigState): {
-  flash: number;
-  ram: number;
-} {
-  const baseFlash = 32.6;
-  const baseRam = 7.8;
-  const link = linkCost[cfg.link];
-  const flash =
-    baseFlash +
-    link.flash +
-    (cfg.d2d ? 14.2 : 0) +
-    (cfg.crl ? 7.4 : 0) +
-    (cfg.persist ? 9.8 : 0) +
-    (cfg.metrics ? 3.2 : 0) +
-    cfg.queueDepth * 0.02;
+export function estimateBudget(cfg: ConfigState) {
+  const maxPayload = cfg.frameSize - 34;
+  const maxEncrypted = Math.max(0, maxPayload - 8 - 16);
+  const scratch = cfg.frameSize * 2;
+  const router = FIXED.routerBase + cfg.routes * FIXED.routeBytes + cfg.links * FIXED.linkBytes;
   const ram =
-    baseRam +
-    link.ram +
-    (cfg.d2d ? 5.1 : 0) +
-    (cfg.crl ? 2.4 : 0) +
-    (cfg.persist ? 4.6 : 0) +
-    (cfg.metrics ? 0.8 : 0) +
-    (cfg.packetSize * 2) / 1024 +
-    cfg.queueDepth * 0.096;
+    router +
+    cfg.rxQueue +
+    FIXED.session +
+    FIXED.credential +
+    FIXED.crl +
+    FIXED.identity +
+    scratch;
+  const highLevel =
+    router +
+    cfg.rxQueue +
+    FIXED.identity +
+    FIXED.crl +
+    cfg.frameSize * 4 +
+    FIXED.peerSlot * 4 +
+    FIXED.pairing +
+    FIXED.subscription * 8 +
+    FIXED.ownCredential +
+    FIXED.apiScalars;
   return {
-    flash: Math.round(flash * 10) / 10,
-    ram: Math.round(ram * 10) / 10,
+    maxPayload,
+    maxEncrypted,
+    ram,
+    highLevel,
+    scratch,
+    router,
+    session: FIXED.session,
+    credential: FIXED.credential,
+    crl: FIXED.crl,
+    identity: FIXED.identity,
   };
 }
 
 export function buildConfigHeader(cfg: ConfigState): string {
-  const linkDefine: Record<LinkProfile, string> = {
-    wifi: "POPOPX_LINK_WIFI",
-    ble: "POPOPX_LINK_BLE",
-    uart: "POPOPX_LINK_UART",
-    can: "POPOPX_LINK_CAN",
-  };
-  const lines = [
-    "/* generated by embedded.popopx.chat · PECS v1.0 */",
-    "#ifndef POPOPX_CONFIG_H",
-    "#define POPOPX_CONFIG_H",
-    "",
-    `#define POPOPX_MAX_PACKET_SIZE      ${cfg.packetSize}`,
-    `#define POPOPX_QUEUE_DEPTH          ${cfg.queueDepth}`,
-    `#define POPOPX_ENABLE_D2D           ${cfg.d2d ? "1" : "0"}`,
-    `#define POPOPX_ENABLE_CRL           ${cfg.crl ? "1" : "0"}`,
-    `#define POPOPX_ENABLE_PERSIST_QUEUE ${cfg.persist ? "1" : "0"}`,
-    `#define POPOPX_ENABLE_METRICS       ${cfg.metrics ? "1" : "0"}`,
-    `#define ${linkDefine[cfg.link]} 1`,
-    "",
-    "#define POPOPX_REPLAY_WINDOW        1024",
-    "",
-    "#endif /* POPOPX_CONFIG_H */",
-  ];
-  return lines.join("\n");
+  return `/* Generated by the PECS configurator — PECS v1.1.0 */
+#define PECS_MAX_FRAME_SIZE ${cfg.frameSize}
+#define PECS_RX_QUEUE_BYTES ${cfg.rxQueue}
+#define PECS_MAX_ROUTES ${cfg.routes}
+#define PECS_MAX_LINKS ${cfg.links}
+#define PECS_MAX_TTL ${cfg.ttl}
+#define PECS_NOISE_MAX_HS_PAYLOAD ${cfg.handshake}
+#define PECS_MAX_PEERS 4
+#define PECS_TOPIC_MAX 32
+#define PECS_CRL_MAX_ENTRIES 16
+
+/* Derived by the header, do not override: */
+/* PECS_MAX_PAYLOAD           ${cfg.frameSize - 34} */
+/* PECS_MAX_ENCRYPTED_PAYLOAD ${cfg.frameSize - 58} */
+`;
 }

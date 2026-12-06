@@ -61,17 +61,28 @@ function TierCard({ tier, index }: { tier: TierCopy; index: number }) {
   );
 }
 
-function EnvelopeBar({ label, value, max, tint }: { label: string; value: number; max: number; tint: string }) {
+const WIRE_ROWS = [
+  { label: "D2D header", value: 34, note: "fixed", tint: "linear-gradient(90deg,#5856d6,#7d7aff)" },
+  { label: "Noise m1 / m2 / m3", value: 80, note: "32 / 80 / 48 B", tint: "linear-gradient(90deg,#5856d6,#7d7aff)" },
+  { label: "Identity bind", value: 97, note: "0xB7 + Ed25519", tint: "linear-gradient(90deg,#5856d6,#7d7aff)" },
+  { label: "PC credential", value: 193, note: "161–193 B", tint: "linear-gradient(90deg,#7d7aff,#b6b3ff)" },
+  { label: "PR CRL · 16 entries", value: 760, note: "struct in RAM", tint: "linear-gradient(90deg,#7d7aff,#b6b3ff)" },
+  { label: "Max frame", value: 1024, note: "default cap", tint: "linear-gradient(90deg,#45e0a0,#7ef0bd)" },
+];
+
+function WireRow({ label, value, note, tint }: { label: string; value: number; note: string; tint: string }) {
   return (
     <div>
-      <div className="flex items-baseline justify-between">
-        <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-white/35">{label}</span>
-        <span className="font-mono text-[11px] text-white/70">{value} KiB</span>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-white/35">{label}</span>
+        <span className="font-mono text-[10px] text-white/65">
+          {value} B <span className="text-white/25">· {note}</span>
+        </span>
       </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.055]">
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/[0.055]">
         <div
           className="h-full rounded-full"
-          style={{ width: `${Math.min(100, (value / max) * 100)}%`, background: tint }}
+          style={{ width: `${Math.max(1.5, (value / 1024) * 100)}%`, background: tint }}
         />
       </div>
     </div>
@@ -130,11 +141,17 @@ export function Pecs() {
                 <RichText text={p.envelopeNote} />
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
-              <EnvelopeBar label="Lite · Flash" value={96} max={256} tint="linear-gradient(90deg,#5856d6,#7d7aff)" />
-              <EnvelopeBar label="Lite · RAM" value={24} max={96} tint="linear-gradient(90deg,#5856d6,#7d7aff)" />
-              <EnvelopeBar label="Full · Flash" value={256} max={256} tint="linear-gradient(90deg,#7d7aff,#b6b3ff)" />
-              <EnvelopeBar label="Full · RAM" value={96} max={96} tint="linear-gradient(90deg,#7d7aff,#b6b3ff)" />
+            <div>
+              <div className="grid gap-x-6 gap-y-3.5 sm:grid-cols-2">
+                {WIRE_ROWS.map((row) => (
+                  <WireRow key={row.label} {...row} />
+                ))}
+              </div>
+              <div className="mt-3 flex items-center gap-2 border-t border-white/[0.06] pt-2.5 font-mono text-[8.5px] text-white/25">
+                <span>0 B</span>
+                <span className="h-px flex-1 bg-white/[0.06]" />
+                <span>bar scale · 1,024 B frame cap</span>
+              </div>
             </div>
           </div>
         </Reveal>
@@ -223,7 +240,7 @@ export function Pecs() {
                   </div>
                   <div className="mt-5 flex items-center gap-2 border-t border-white/[0.06] pt-4 font-mono text-[9px] uppercase tracking-[0.12em] text-white/30">
                     <LayersIcon size={12} />
-                    PECS v1.0 · ABI stable
+                    PECS v1.1 · C11 ABI
                   </div>
                 </div>
               </div>
@@ -242,15 +259,11 @@ export function Pecs() {
                 <p className="mt-1.5 max-w-xl text-[12px] text-white/40">{p.chipsLead}</p>
               </div>
               <div className="flex flex-wrap gap-3">
-                {(["reference", "guide", "planned"] as const).map((status) => (
+                {(["reference", "planned"] as const).map((status) => (
                   <span key={status} className="flex items-center gap-1.5 text-[10px] text-white/38">
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${
-                        status === "reference"
-                          ? "bg-signal-400"
-                          : status === "guide"
-                            ? "bg-amber-soft"
-                            : "bg-white/25"
+                        status === "reference" ? "bg-signal-400" : "bg-white/25"
                       }`}
                     />
                     {p.statusLabels[status]}
@@ -305,18 +318,12 @@ export function Pecs() {
                             className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9.5px] ${
                               chip.status === "reference"
                                 ? "border-signal-500/25 bg-signal-500/[0.07] text-signal-300/85"
-                                : chip.status === "guide"
-                                  ? "border-amber-soft/25 bg-amber-soft/[0.06] text-amber-soft/85"
-                                  : "border-white/10 bg-white/[0.03] text-white/40"
+                                : "border-white/10 bg-white/[0.03] text-white/40"
                             }`}
                           >
                             <span
                               className={`h-1 w-1 rounded-full ${
-                                chip.status === "reference"
-                                  ? "bg-signal-400"
-                                  : chip.status === "guide"
-                                    ? "bg-amber-soft"
-                                    : "bg-white/30"
+                                chip.status === "reference" ? "bg-signal-400" : "bg-white/30"
                               }`}
                             />
                             {p.statusLabels[chip.status]}

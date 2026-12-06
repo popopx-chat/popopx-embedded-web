@@ -5,583 +5,512 @@ export const docsEn: DocChapter[] = [
     id: "architecture",
     number: "01",
     title: "Architecture whitepaper",
-    subtitle: "Zero-cloud device networks, from key generation to revocation.",
+    subtitle: "Identity on the phone, verification on the device, the Edge optional.",
     readTime: "9 min",
     updated: "2026-12-06",
     blocks: [
       {
         type: "p",
-        text: "Most connected products still inherit the same shape: a device authenticates to a broker, the broker authenticates to a cloud, and the cloud decides who may talk to whom. POPOPX Embedded inverts that shape. Authority lives on the owner's phone, verification lives at the local edge, and every node carries its own identity. This chapter is the design rationale and the wire-level contract.",
+        text: "POPOPX Embedded is a C11 SDK for giving small devices their own Ed25519 identity and letting them talk directly, with no broker and no cloud account. This chapter describes the roles, the bytes they exchange, and what the optional Edge can and cannot do.",
       },
       {
         type: "callout",
         tone: "info",
         title: "Design thesis",
-        text: "A device network should remain fully operable with no internet connection, no vendor account and no central broker — while still giving every device a distinct, revocable cryptographic identity.",
+        text: "A device network should keep working with no internet connection and no vendor service, while every device still has a distinct, revocable identity. Authority belongs to the owner, not to a relay.",
       },
-      { type: "h2", text: "Why the broker model breaks down" },
+      { type: "h2", text: "Three roles, not three tiers" },
       {
         type: "p",
-        text: "Brokers are excellent message routers. They are poor roots of trust, and the costs accumulate quietly:",
+        text: "The topology is often drawn as three tiers, but operationally it is three roles. Only the first is a root of trust.",
+      },
+      {
+        type: "table",
+        head: ["Role", "Runs on", "Holds", "Required at runtime?"],
+        rows: [
+          [
+            "Identity wallet",
+            "Owner phone (`POPOPX Chat`)",
+            "Owner Ed25519 key, policy, revocation epoch",
+            "No — needed to issue or revoke credentials",
+          ],
+          [
+            "Optional Edge",
+            "LAN host or ESP32-class board",
+            "Route table, RX ring, any app-level CRL cache",
+            "No — an optional local relay if your application needs range or store-and-forward",
+          ],
+          [
+            "Device",
+            "MCU or edge Linux",
+            "Device Ed25519 seed, pinned trust anchor, own credential",
+            "Yes — it verifies peers and payloads locally",
+          ],
+        ],
+      },
+      {
+        type: "p",
+        text: "The phone signs a **PC credential** for a device. The credential names the device public key as `subject`, carries capability bits and a validity window, and is signed by the owner key. The device persists it and presents it during connection setup. No online lookup is involved.",
+      },
+      { type: "h2", text: "What Direct D2D changes" },
+      {
+        type: "p",
+        text: "Two devices that hold valid credentials can connect with no Edge in the path. They run Noise XX over any link that carries whole frames — UART, BLE, CAN, IP — exchange their credentials, and then seal payloads in the 34-byte PECS frame. Direct D2D is the default path in the examples; the Edge is an optimization, not a dependency.",
       },
       {
         type: "list",
         items: [
-          "**Availability:** every command and every telemetry frame depends on a server that may be far away, rate-limited or sunset.",
-          "**Privacy:** TLS normally terminates at the broker, so payloads are visible to the operator. End-to-end encryption is an add-on, not the default.",
-          "**Authority:** identity is usually a credential issued by the platform. Revoking it is an API call to a party that is not the owner.",
-          "**Economics:** per-device connection fees turn a working product into a recurring liability, and the marginal cost of the thousandth sensor never reaches zero.",
+          "**Range and store-and-forward (app-level):** an Edge application can hold frames for a sleeping node and bridge two link types. The SDK router calls the next link immediately and does not buffer for a down link.",
+          "**CRL cache (app-level):** an Edge application can carry a signed revocation list to devices that are rarely online. The SDK defines the CRL format and verification, not a distribution channel.",
+          "**No new authority:** the Edge has no key that can issue credentials or forge device signatures.",
+          "**Graceful absence:** if the Edge disappears, already-paired devices continue to talk directly.",
         ],
       },
+      { type: "h2", text: "What the Edge can see" },
       {
         type: "p",
-        text: "None of these are protocol bugs. They follow from placing the trust root in the middle of the network. Move that root to the edge — the owner's phone — and the failure modes change shape.",
-      },
-      { type: "h2", text: "Three planes, one owner" },
-      {
-        type: "p",
-        text: "A PECS network is described as three planes. Each has a narrow job, and each can fail without taking the others down.",
+        text: "A relay must read the routing header. That header exposes source and destination node IDs, frame type, TTL and sequence number. The payload stays sealed end to end: with `PECS_FRAME_FLAG_ENCRYPTED`, the relay sees ciphertext and the Poly1305 tag, not plaintext.",
       },
       {
         type: "table",
-        head: ["Plane", "Runs on", "Holds", "When it fails"],
+        head: ["Visible to Edge", "Not visible to Edge"],
         rows: [
-          [
-            "Authority",
-            "Owner phone (`POPOPX Chat`)",
-            "Owner Ed25519 key, CRL epoch, grant history",
-            "Devices keep running; new grants wait for the phone",
-          ],
-          [
-            "Relay",
-            "`POPOPX Edge` (LAN / ESP32-P4)",
-            "CRL cache, durable queue, session table",
-            "Nodes fall back to D2D; queues persist locally",
-          ],
-          [
-            "Node",
-            "MCU or embedded Linux",
-            "Device Ed25519 key, replay window, local queue",
-            "Local control continues; telemetry buffers",
-          ],
+          ["34-byte header fields needed for forwarding", "Plaintext topic and payload"],
+          ["Frame timing, sizes and link metadata", "Noise session keys"],
+          ["The signed CRL blob it caches", "Owner or device private keys"],
         ],
       },
       {
         type: "p",
-        text: "The phone is deliberately not a server. It signs statements and walks away. The edge is deliberately not an authority: it verifies signatures but cannot mint them. Nodes are deliberately not dumb: they can keep acting during a total WAN outage, within the scopes the owner already granted.",
+        text: "The Edge is therefore a metadata observer and an availability dependency, not a trust anchor. A compromised Edge can drop or delay traffic; it cannot mint an identity or decrypt an end-to-end payload.",
       },
-      { type: "h2", text: "Identity is a keypair, not a row" },
+      { type: "h2", text: "Identity derivation" },
       {
         type: "p",
-        text: "At first boot the device generates an Ed25519 keypair inside its secure storage. The private key is never exported, never escrowed and never sent anywhere. The public key becomes the device's identity; the human-readable ID is just a short, stable index derived from it.",
+        text: "A device identity is an Ed25519 key pair. The same 32-byte seed derives the X25519 static key used by Noise through the birational map, so there is one secret to persist, not two. The node ID in the D2D header is a stable 64-bit value derived from the public key, not a secret.",
       },
       {
         type: "code",
         lang: "c",
-        title: "identity.c",
-        code: `/* Runs once, on the device, before any network stack is up. */
-popopx_identity_t id;
-popopx_identity_generate(&id);                 /* Ed25519, secure storage */
+        title: "identity and credential",
+        code: `popopx_identity id;
+popopx_credential cred;
+uint8_t cred_buf[PECS_CRED_MAX_SIZE];
+size_t cred_len = 0;
 
-uint8_t digest[32];
-popopx_sha256(id.public_key, POPOPX_ED25519_PUB_LEN, digest);
-popopx_device_id(id.device_id, digest);        /* POPX-7F2C-9A31-B4E8-D05C */
+popopx_identity_generate(&id);
 
-/* 80 bits of SHA-256, Crockford base32. The full public key is authoritative. */
-`,
+memset(&cred, 0, sizeof(cred));
+memcpy(cred.subject, id.pub, 32);
+cred.capabilities = PECS_CAP_MESSAGE | PECS_CAP_ROUTE;
+cred.serial = 1;
+cred.not_after = 0;                 /* 0 = no expiry */
+popopx_credential_issue(&owner, &cred, cred_buf, sizeof(cred_buf),
+                        &cred_len);`,
       },
-      {
-        type: "list",
-        items: [
-          "**No fleet secret.** Compromising one device yields one identity, not the fleet.",
-          "**No issuance queue.** A node can create its identity while disconnected, in a factory cell or a basement.",
-          "**Clone detection.** Two nodes presenting the same public key are visible at the first handshake.",
-          "**Provable revocation.** The CRL references the key hash; no platform account is involved.",
-        ],
-      },
-      { type: "h2", text: "The channel: Noise_XX_25519" },
-      {
-        type: "p",
-        text: "Sessions use `Noise_XX_25519_ChaChaPoly_BLAKE2s`, the mutual-authentication XX pattern. XX is chosen because neither peer needs to be known to the other before the first flight: the edge identity is provisioned as a pin, and the device proves possession of the key bound into its grant. Forward secrecy comes from ephemeral keys on both sides.",
-      },
+      { type: "h2", text: "Failure modes" },
       {
         type: "table",
-        head: ["Flight", "Direction", "Messages", "What it establishes"],
+        head: ["Failure", "Effect", "Recovery"],
         rows: [
-          [
-            "1",
-            "Device → Edge",
-            "`e`",
-            "Ephemeral key. The prologue also carries a stateless anti-DoS ticket.",
-          ],
-          [
-            "2",
-            "Edge → Device",
-            "`e, ee, s, es`",
-            "Responder authentication; first DH mix; forward secrecy.",
-          ],
-          [
-            "3",
-            "Device → Edge",
-            "`s, se`",
-            "Initiator authentication; both static keys are bound into the handshake hash.",
-          ],
-        ],
-      },
-      {
-        type: "p",
-        text: "After three flights the transport is sealed. The first AEAD frame carries the device's `POPOPX_AUTHORIZATION`. Sequence numbers start at zero per direction and are persisted across reboots; session keys are rekeyed after 2^20 messages or 24 hours, whichever comes first.",
-      },
-      {
-        type: "p",
-        text: "The frame header is deliberately small: `version(1) · type(1) · flags(2) · stream(4) · sequence(8) · epoch(4) · length(2)` — 22 bytes before the 16-byte AEAD tag. At the default 512-byte packet budget, a full telemetry frame fits comfortably inside a BLE notification plus an application envelope.",
-      },
-      { type: "h2", text: "Authorization is a local signature" },
-      {
-        type: "p",
-        text: "The owner's grant is a signed JSON object (canonicalized with RFC 8785 JCS, or CBOR with a canonical subset). It names the device key, the allowed scopes, the transports and an expiry. It is signed by the phone's owner key and delivered over QR, BLE or the edge. Verification is a pure function — no directory lookup, no online check.",
-      },
-      {
-        type: "code",
-        lang: "json",
-        title: "grant.json",
-        code: `{
-  "v": 1,
-  "type": "POPOPX_AUTHORIZATION",
-  "issuer": "popx:owner:9c1e71f0",
-  "subject": "popx:device:POPX-7F2C-9A31-B4E8-D05C",
-  "device_public_key": "ed25519:9tK0…Qe4",
-  "scopes": ["msg:publish", "msg:subscribe", "actuate:motor1"],
-  "transports": ["wifi", "ble", "can"],
-  "issued_at": "2026-12-06T08:14:03Z",
-  "expires_at": "2026-12-13T08:14:03Z",
-  "crl_epoch": 41,
-  "nonce": "7c2b91d0a4e8"
-}
-`,
-      },
-      {
-        type: "list",
-        items: [
-          "**Scopes** are checked per topic at publish and per callback at subscribe.",
-          "**Transports** limit which link adapters may carry the identity.",
-          "**Expiry** is enforced on the device clock; a loose clock can shorten but never extend a grant.",
-          "**CRL epoch** binds the grant to a revocation state. A newer epoch with a matching entry invalidates it immediately.",
-        ],
-      },
-      { type: "h2", text: "Offline by design" },
-      {
-        type: "p",
-        text: "Offline behavior is not a retry loop. It is a durable queue with explicit semantics:",
-      },
-      {
-        type: "list",
-        items: [
-          "Each message gets a 96-bit message ID and a per-stream order. Delivery is at-least-once; duplicate suppression happens on the receiver by message ID.",
-          "Default TTL is 24 hours, configurable per message and capped by the grant.",
-          "Commit is atomic: a frame is either in the queue with a valid CRC and sequence, or it is not there at all. A power cut cannot produce a half-written frame.",
-          "Queue depth is fixed at build time. Backpressure is explicit (`POPX_E_QUEUE_FULL`), never silent dropping — except for telemetry marked lossy.",
-          "D2D sessions keep working while the edge is absent; both sides reconcile queues when the edge returns.",
-        ],
-      },
-      { type: "h2", text: "Threat model" },
-      {
-        type: "table",
-        head: ["Adversary", "Mitigation", "Residual risk"],
-        rows: [
-          [
-            "Passive network eavesdropper",
-            "Noise session keys; ChaCha20-Poly1305 on every frame",
-            "Traffic analysis (sizes, timing) remains visible",
-          ],
-          [
-            "Active MITM on the LAN",
-            "Mutual static-key authentication in flight 3; pinned edge key",
-            "First-contact ambiguity if provisioning QR is compromised",
-          ],
-          [
-            "Replay of captured frames",
-            "1024-packet sliding window; persisted sequence state",
-            "Frames older than the window are rejected, not detected",
-          ],
-          [
-            "Stolen device",
-            "Key in secure element / TrustZone; CRL revokes the identity",
-            "Data already cached locally is exposed unless flash-encrypted",
-          ],
-          [
-            "Cloned flash image",
-            "Device ID collision at handshake; secure boot binding",
-            "A clone may operate offline until it meets the edge or a CRL",
-          ],
-          [
-            "Compromised phone",
-            "Grant expiry, scoped authority, CRL signed by a recovery key",
-            "Owner-key compromise is a root compromise by definition",
-          ],
-        ],
-      },
-      { type: "h2", text: "Non-goals" },
-      {
-        type: "list",
-        items: [
-          "Anonymity or censorship resistance — PECS authenticates identities and does not hide their existence.",
-          "Remote attestation of arbitrary application code. Secure-boot state is bound to the identity, but PECS does not measure user firmware.",
-          "Multi-tenant SaaS. PECS has no global directory and no notion of an organization account.",
-          "Physical side-channel resistance beyond what the chosen secure element provides.",
-        ],
-      },
-      { type: "h2", text: "Deployment topologies" },
-      {
-        type: "list",
-        items: [
-          "**Apartment LAN:** one edge on a small ARM64 board, a phone as authority, sensors and actuators on Wi-Fi/BLE. Internet optional.",
-          "**Factory cell:** no WAN at all. A gateway runs the PECS core, caches CRLs and exposes a read-only uplink when a maintenance laptop appears.",
-          "**Mobile deployment:** the phone carries both authority and a temporary edge role; nodes pair directly and reconcile when infrastructure returns.",
+          ["Phone offline", "No new pairings or revocations", "Existing credentials keep working until expiry"],
+          ["Edge offline", "No relay path; D2D still works", "Reconnect directly or restore the relay"],
+          ["Stale CRL", "Policy decides: reject or fail open", "Set `crl_max_age_s` and `fail_closed` deliberately"],
+          ["Wrong device clock", "Validity and CRL freshness checks misbehave", "Set time before connecting, or use `now_s = 0` only where the header allows it"],
+          ["Lost device", "Its credential remains valid until revoked", "Issue a CRL entry for subject + serial and deliver it"],
         ],
       },
       {
         type: "callout",
-        tone: "success",
-        title: "Where to go next",
-        text: "Chapter 02 turns this design into conformance requirements. Chapter 04 covers the key-storage and provisioning details behind every claim on this page.",
+        tone: "warn",
+        title: "It is not a cloud replacement",
+        text: "The SDK does not provide NAT traversal, a global message broker, over-the-air updates or remote attestation. It provides identity, authenticated sessions, authorization and revocation primitives. Product-level availability is still your design.",
+      },
+      { type: "h2", text: "Deliberately out of scope" },
+      {
+        type: "list",
+        items: [
+          "No hidden secure-element driver: `popopx_storage` and `popopx_signer` are interfaces you bind to your board.",
+          "No CRL distribution service: the SDK verifies and stores a signed list, but the transport is application-defined.",
+          "No anonymity network: node IDs are stable and visible to relays.",
+          "No provisioning cloud: pairing is a local URI exchange between phone and device.",
+        ],
+      },
+      { type: "rule" },
+      {
+        type: "p",
+        text: "Read the next chapter for the byte layout, then the API chapter for the exact C entry points. The security chapter states the boundaries without marketing language.",
       },
     ],
   },
   {
     id: "pecs",
     number: "02",
-    title: "PECS v1.0 conformance specification",
-    subtitle: "The exact, testable meaning of “POPOPX-compatible”.",
+    title: "PECS v1.1 wire format",
+    subtitle: "Frames, Noise messages, credentials, CRLs and pairing URIs.",
     readTime: "12 min",
     updated: "2026-12-06",
     blocks: [
       {
         type: "p",
-        text: "PECS (POPOPX Embedded Compatibility Standard) defines two profiles a port must satisfy before it may claim compatibility. This chapter is the normative summary; the machine-readable test vectors ship with the SDK conformance suite.",
+        text: "PECS is a header-defined wire contract. “Compatible” means the same bytes on the wire and the same verification rules, not membership in a logo program. All multi-byte fields below are little-endian unless stated otherwise.",
       },
-      { type: "h2", text: "Conformance language" },
-      {
-        type: "p",
-        text: "**MUST**, **MUST NOT**, **SHOULD** and **MAY** are used as defined by RFC 2119. A port claims conformance only for the terms it has actually tested. “POPOPX-compatible” without a named profile is not a valid claim.",
-      },
-      { type: "h2", text: "Profiles at a glance" },
+      { type: "h2", text: "D2D frame header" },
       {
         type: "table",
-        head: ["Dimension", "PECS-Lite", "PECS-Full"],
+        head: ["Offset", "Size", "Field", "Notes"],
         rows: [
-          ["Target", "MCU-class, single link", "Connected products, multi-link"],
-          ["Flash envelope", "≤ 96 KiB", "≤ 256 KiB"],
-          ["RAM envelope", "≤ 24 KiB", "≤ 96 KiB"],
-          ["Link transports", "One of Wi-Fi / BLE / UART / CAN", "Two or more"],
-          ["Device-to-device", "Not required", "Required, two or more transports"],
-          ["Key storage", "Any secure store or documented fallback", "Secure Boot / TrustZone / secure element bound"],
-          ["Provisioning", "QR or wired", "QR, BLE or USB"],
-          ["Queue depth", "≥ 16 frames", "≥ 32 frames, persistent"],
-          ["Replay window", "1024 packets", "1024 packets"],
+          ["0", "1", "magic 'P'", "ASCII 0x50"],
+          ["1", "1", "magic 'X'", "ASCII 0x58"],
+          ["2", "1", "version", "1"],
+          ["3", "1", "type", "1 = DATA, 2 = CONTROL"],
+          ["4", "1", "flags", "bit0 = ENCRYPTED"],
+          ["5", "1", "ttl", "decremented by relays"],
+          ["6", "2", "reserved", "must be zero"],
+          ["8", "8", "src", "source node ID"],
+          ["16", "8", "dst", "destination; all-ones = broadcast"],
+          ["24", "8", "seq", "session transport sequence when encrypted"],
+          ["32", "2", "plen", "payload length; must equal frame length - 34"],
+          ["34", "N", "payload", "ciphertext || 16-byte tag when encrypted"],
         ],
       },
-      { type: "h2", text: "PECS-Lite requirements" },
       {
-        type: "list",
-        ordered: true,
-        items: [
-          "The port **MUST** implement the complete `popopx.h` ABI and return the specified status codes.",
-          "It **MUST** generate or load a per-device Ed25519 identity; the private key **MUST NOT** be readable through the application API.",
-          "It **MUST** implement `Noise_XX_25519_ChaChaPoly_BLAKE2s` with a 1024-packet sliding replay window.",
-          "It **MUST** verify owner-signed grants offline, including scope, expiry and CRL epoch.",
-          "It **MUST** expose one link transport with at least 1 KiB/s sustained throughput and < 2% frame loss on a healthy link.",
-          "It **MUST** provide a power-loss-safe queue of at least 16 frames with atomic commit semantics.",
-          "It **MUST** build as C11 with no dynamic allocation unless explicitly enabled by the integrator.",
-          "It **SHOULD** support firmware-version reporting and a monotonic boot counter for diagnostics.",
-        ],
-      },
-      { type: "h2", text: "PECS-Full requirements" },
-      {
-        type: "list",
-        ordered: true,
-        items: [
-          "It **MUST** satisfy every PECS-Lite requirement.",
-          "It **MUST** implement D2D session establishment over at least two transports in the declared matrix.",
-          "It **MUST** implement persistent grant and CRL caches with atomic replacement.",
-          "It **MUST** bind the identity to the boot state: Secure Boot, TrustZone or a secure element, with a documented attestation statement.",
-          "It **MUST** support provisioning over QR plus at least one of BLE or USB.",
-          "It **MUST** implement store-and-forward with TTL, dedupe and per-stream ordering across reboot.",
-          "It **MUST** run on the Embedded Linux adapter and on one MCU RTOS adapter from the official set.",
-          "It **SHOULD** expose hardware-crypto acceleration paths without changing the ABI.",
-        ],
-      },
-      { type: "h2", text: "Resource envelope" },
-      {
-        type: "table",
-        head: ["Item", "PECS-Lite", "PECS-Full"],
-        rows: [
-          ["PECS core + crypto", "≤ 48 KiB flash", "≤ 160 KiB flash"],
-          ["One link adapter", "≤ 20 KiB flash", "≤ 48 KiB flash"],
-          ["Static RAM at 512 B frames", "≤ 18 KiB", "≤ 64 KiB"],
-          ["Queue storage (excluded)", "16 × frame size", "32 × frame size"],
-          ["Maximum sealed frame", "≥ 256 B", "≥ 1024 B"],
-        ],
+        type: "code",
+        lang: "c",
+        title: "include/popopx/pecs_d2d.h",
+        code: `typedef struct popopx_d2d_frame {
+    uint8_t type;
+    uint8_t flags;
+    uint8_t ttl;
+    uint64_t src;
+    uint64_t dst;
+    uint64_t seq;
+    uint16_t payload_len;
+    const uint8_t *payload;
+} popopx_d2d_frame;
+
+size_t popopx_d2d_header_write(uint8_t hdr[PECS_D2D_HEADER_SIZE],
+                               const popopx_d2d_frame *frame);
+int popopx_d2d_parse(popopx_d2d_frame *frame,
+                     const uint8_t *buf, size_t len);`,
       },
       {
         type: "callout",
         tone: "info",
-        title: "How to measure",
-        text: "Build with `-Os`, `newlib-nano`, `-ffunction-sections -fdata-sections` and link with `--gc-sections`. Report `.text + .rodata` as flash and `.data + .bss + heap` as RAM. Radio firmware, RTOS kernel and application code are excluded and must be listed separately.",
+        title: "The TTL byte is not authenticated",
+        text: "The AEAD associated data is the full 34-byte header with the TTL byte at offset 5 zeroed on both ends. Relays may decrement TTL without invalidating the tag. Every other header byte is bound to the ciphertext.",
       },
-      { type: "h2", text: "Architecture and ABI" },
-      {
-        type: "list",
-        items: [
-          "The ABI is versioned by `POPOPX_ABI_VERSION`. Additive changes keep the major version; any struct layout change increments it.",
-          "All handles are opaque. All buffers are caller-owned unless `POPOPX_F_ALLOW_MALLOC` is set.",
-          "No global mutable state is permitted outside explicitly documented statics; two contexts may coexist in one process.",
-          "Callbacks execute on the thread that called `popopx_poll`; ports **MUST NOT** invoke user callbacks from an ISR.",
-          "Time is supplied by the port adapter through a monotonic millisecond clock; wall-clock time is only used for grant expiry with a documented skew policy.",
-        ],
-      },
-      { type: "h2", text: "Conformance suite" },
       {
         type: "table",
-        head: ["Test", "Verifies", "Pass criterion"],
+        head: ["Constant", "Default", "Meaning"],
         rows: [
-          ["T1 Identity", "Key generation, storage, device-ID derivation", "Vector match; private key never leaves store"],
-          ["T2 Handshake", "XX interop against the reference implementation", "100/100 sessions; identical transcript hashes"],
-          ["T3 Replay", "Sliding window and persisted sequence state", "Zero accepted replays across reboot"],
-          ["T4 Authorization", "Grant scope, expiry and epoch enforcement", "Every negative vector rejected"],
-          ["T5 Persistence", "Atomic queue under injected power loss", "No partial frames; order preserved"],
-          ["T6 Envelope", "Measured flash / RAM under the profile caps", "Within profile limits with the declared config"],
-          ["T7 Provisioning", "QR / BLE / USB pairing flow", "Device authorizes within 60 s, offline"],
+          ["`PECS_D2D_HEADER_SIZE`", "34", "frozen header size"],
+          ["`PECS_MAX_FRAME_SIZE`", "1024", "whole frame, header included"],
+          ["`PECS_MAX_PAYLOAD`", "990", "1024 - 34"],
+          ["`PECS_MAX_ENCRYPTED_PAYLOAD`", "966", "990 - 8-byte seq - 16-byte tag"],
+          ["`PECS_REPLAY_WINDOW`", "64", "sliding replay bitmap"],
+          ["`PECS_MAX_ROUTES`", "16", "router route table"],
+          ["`PECS_MAX_LINKS`", "4", "router link callbacks"],
+          ["`PECS_RX_QUEUE_BYTES`", "8192", "router RX ring"],
+          ["`PECS_MAX_TTL`", "16", "initial hop budget"],
         ],
       },
-      { type: "h2", text: "Certification workflow" },
-      {
-        type: "list",
-        ordered: true,
-        items: [
-          "Clone the conformance suite at the exact SDK tag you are porting.",
-          "Declare a profile and a configuration: transports, packet size, queue depth, crypto acceleration.",
-          "Run T1–T7 on hardware, with a logic analyser capture for the link tests.",
-          "Publish the test log, the measured envelope and the compiler flags next to the port.",
-          "Use the PECS badge only for the declared profile; a Lite port may not display the Full mark.",
-        ],
-      },
-      { type: "h2", text: "Versioning" },
+      { type: "h2", text: "Noise handshake" },
       {
         type: "p",
-        text: "PECS uses semantic versioning. A minor version may add optional tests and new profiles; a patch may only clarify wording or fix a test vector. A port certified against 1.0 remains valid until a breaking ABI change, which would require a major version.",
+        text: "The suite is `Noise_XX_25519_ChaChaPoly_SHA256` with an empty prologue. Handshake message sizes are fixed:",
+      },
+      {
+        type: "table",
+        head: ["Message", "Size", "Contents"],
+        rows: [
+          ["m1 ->", "32 B", "initiator ephemeral key"],
+          ["m2 <-", "80 B", "responder ephemeral + encrypted static"],
+          ["m3 ->", "48 B", "encrypted initiator static + payload"],
+          ["bind", "97 B", "0xB7 || Ed25519 public key (32) || signature (64)"],
+        ],
+      },
+      {
+        type: "p",
+        text: "After the three Noise messages, each side sends a 97-byte bind packet signed with its Ed25519 identity key. The bind ties the Noise static key to the long-term identity that appears in the credential. Payloads are accepted only after both binds verify.",
+      },
+      { type: "h2", text: "PC credential" },
+      {
+        type: "p",
+        text: "A PC credential is a compact, issuer-signed grant. The fixed header is 97 bytes; the label adds 0–32 bytes; the Ed25519 signature adds 64. Total size is 161–193 bytes.",
+      },
+      {
+        type: "table",
+        head: ["Field", "Size", "Notes"],
+        rows: [
+          ["magic", "2", "“PC”"],
+          ["version + flags", "2", "version 1; bit0 = SELF_ISSUED"],
+          ["capabilities", "2", "u16 mask"],
+          ["reserved", "2", "zero"],
+          ["serial", "8", "u64"],
+          ["not_before / not_after", "16", "i64 unix seconds; 0 = no expiry"],
+          ["issuer key", "32", "Ed25519"],
+          ["subject key", "32", "Ed25519"],
+          ["label_len + label", "1 + N", "UTF-8, N ≤ 32"],
+          ["signature", "64", "over bytes [0, 97+N)"],
+        ],
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "verify against a pinned anchor",
+        code: `popopx_credential cred;
+int rc = popopx_credential_verify(&cred, buf, len,
+                                  trust_anchor,   /* required, non-NULL */
+                                  now_s);
+if (rc == POPOPX_OK) {
+    uint16_t caps = popopx_credential_effective_caps(&cred, local_policy);
+    if (popopx_credential_permits(&cred, PECS_CAP_MESSAGE,
+                                  local_policy))
+        accept_peer();
+}`,
+      },
+      {
+        type: "list",
+        items: [
+          "The trust anchor is mandatory. Passing NULL is rejected; enforcement is not optional.",
+          "A self-issued credential is accepted only when issuer, subject and anchor are the same key.",
+          "Effective capabilities are credential bits filtered through the local policy mask.",
+          "Delegation is attenuated: the child must be signed by the parent subject, use a subset of capabilities and stay inside the parent window.",
+        ],
+      },
+      { type: "h2", text: "PR revocation list" },
+      {
+        type: "p",
+        text: "A CRL is a signed list, not a server call. It is 56 bytes of header, 40 bytes per entry and a 64-byte signature. At the default 16 entries the in-memory struct is 760 bytes.",
+      },
+      {
+        type: "table",
+        head: ["Offset", "Field", "Notes"],
+        rows: [
+          ["0", "magic “PR” + version + flags", "4 bytes"],
+          ["4", "epoch", "u32, strictly increasing"],
+          ["8", "issued_at", "i64 unix seconds"],
+          ["16", "ttl_s", "u32, 0 = no issuer expiry"],
+          ["20", "count", "u32, ≤ 16 by default"],
+          ["24", "issuer key", "32 bytes"],
+          ["56", "entries", "subject(32) || serial(u64), 40 bytes each"],
+          ["56+40n", "signature", "64 bytes over header + entries"],
+        ],
+      },
+      {
+        type: "list",
+        items: [
+          "An entry with serial 0 revokes every serial of that subject.",
+          "`popopx_crl_store` rejects an update unless the new epoch is strictly greater than the stored one.",
+          "`popopx_crl_load` returns `valid = 0` on a missing or stale list when fail-open is chosen.",
+          "`now_s = 0` disables the time policy for targets without an RTC; signature and anchor checks still run.",
+        ],
+      },
+      { type: "h2", text: "Pairing offer" },
+      {
+        type: "p",
+        text: "Pairing moves three short URIs over any text bearer: a QR code, a BLE characteristic or a chat message. The offer is 121 bytes:",
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/pecs_pairing.h",
+        code: `/* off  size  field
+ * 0    1     magic 0xB8
+ * 1    32    device Ed25519 public key
+ * 33   16    nonce
+ * 49   8     not_after (i64 LE, 0 = no expiry)
+ * 57   64    signature over label32 || bytes [0, 57)
+ */
+#define PECS_PAIR_OFFER_LEN 121
+#define PECS_PAIR_URI_PREFIX "popopx://pair?v=1&d="
+#define PECS_PAIR_CRED_PREFIX "popopx://cred?v=1&c="`,
+      },
+      {
+        type: "p",
+        text: "The offer signature covers the 32-byte label `POPOPX-PECS-PAIR-v1` zero-padded, followed by the signed prefix. The phone responds with a credential URI signed by the owner key. The device accepts it only when the issuer equals its pinned anchor.",
       },
       {
         type: "callout",
-        tone: "warn",
-        title: "PECS is a specification, not a certification body",
-        text: "The POPOPX project publishes the suite and the reference matrix. It does not audit third-party ports. Self-certification is allowed and expected; the report — not the logo — is the evidence.",
+        tone: "success",
+        title: "One contract, overridable budgets",
+        text: "The sizes above are defaults guarded by `#ifndef` in `pecs_config.h`. You may lower frame, queue and route budgets at compile time, but the 34-byte header layout and the verification rules do not change.",
       },
     ],
   },
   {
     id: "api",
     number: "03",
-    title: "C / Rust API reference",
-    subtitle: "One header, caller-owned memory, no hidden threads.",
-    readTime: "14 min",
+    title: "C API and integration",
+    subtitle: "The high-level popopx.h flow and the low-level PECS entry points.",
+    readTime: "11 min",
     updated: "2026-12-06",
     blocks: [
       {
         type: "p",
-        text: "The SDK exposes one C11 header, `popopx.h`, and an optional `no_std` Rust crate. Both share the same wire format, the same status codes and the same security invariants. This reference documents the stable 1.0 surface.",
+        text: "The SDK has two layers. `popopx.h` drives identity, pairing, sessions and topics with a small event loop. The `pecs_*.h` headers expose frames, credentials, revocation and pairing directly when you need to own the scheduling.",
       },
-      { type: "h2", text: "Status and error model" },
-      {
-        type: "p",
-        text: "Every entry point returns `popopx_status_t`. Errors are negative values; `POPX_OK` is zero. No API blocks indefinitely, and no API allocates unless the configuration explicitly allows it.",
-      },
+      { type: "h2", text: "Headers" },
       {
         type: "table",
-        head: ["Symbol", "Value", "Meaning"],
+        head: ["Header", "Purpose"],
         rows: [
-          ["`POPX_OK`", "0", "Success"],
-          ["`POPX_E_INVAL`", "-1", "Malformed argument or config"],
-          ["`POPX_E_NOMEM`", "-2", "Caller buffer too small or allocation refused"],
-          ["`POPX_E_IO`", "-3", "Link adapter I/O failure"],
-          ["`POPX_E_TIMEOUT`", "-4", "Operation exceeded its deadline"],
-          ["`POPX_E_HANDSHAKE`", "-5", "Noise handshake failed or was rejected"],
-          ["`POPX_E_AUTH`", "-6", "Grant invalid, expired or outside scope"],
-          ["`POPX_E_REVOKED`", "-7", "Device present in the active CRL epoch"],
-          ["`POPX_E_REPLAY`", "-8", "Frame outside the replay window"],
-          ["`POPX_E_QUEUE_FULL`", "-9", "Durable queue is full"],
-          ["`POPX_E_PKT_SIZE`", "-10", "Frame exceeds `POPOPX_MAX_PACKET_SIZE`"],
-          ["`POPX_E_CRYPTO`", "-11", "Underlying crypto primitive failed"],
-          ["`POPX_E_AGAIN`", "1", "Non-blocking call has no work right now"],
+          ["`popopx/popopx.h`", "High-level context, config, connect, publish, subscribe, poll"],
+          ["`popopx/pecs.h`", "Umbrella for the low-level PECS modules"],
+          ["`popopx/pecs_d2d.h`", "34-byte frame codec and multi-hop router"],
+          ["`popopx/pecs_session.h`", "Noise XX session and AEAD seal/open"],
+          ["`popopx/pecs_credential.h`", "Issue, verify and delegate PC credentials"],
+          ["`popopx/pecs_revocation.h`", "Sign, verify, store and load PR lists"],
+          ["`popopx/pecs_pairing.h`", "0xB8 offer and URI exchange"],
+          ["`popopx/secure_storage.h`", "`popopx_storage` and `popopx_signer` interfaces"],
         ],
       },
-      { type: "h2", text: "Context lifecycle" },
+      { type: "h2", text: "High-level lifecycle" },
       {
         type: "code",
         lang: "c",
-        title: "popopx.h",
-        code: `typedef struct popopx_s popopx_t;
+        title: "node.c",
+        code: `#include "popopx/popopx.h"
 
-popopx_status_t popopx_init(const popopx_config_t *cfg,
-                            const popopx_port_t   *port,
-                            popopx_t             **out);
-void            popopx_deinit(popopx_t *ctx);
-popopx_status_t popopx_poll(popopx_t *ctx, uint32_t timeout_ms);
-`,
-      },
-      {
-        type: "table",
-        head: ["Function", "Contract"],
-        rows: [
-          ["`popopx_init`", "Copies the config, validates buffer sizes, initializes crypto and returns an opaque handle. Starts no threads."],
-          ["`popopx_deinit`", "Zeroizes session material and frees adapter state. Queued frames remain durable."],
-          ["`popopx_poll`", "Drives handshakes, retries, D2D sessions and queue drain. Call it from your main loop or a dedicated task."],
-        ],
-      },
-      { type: "h2", text: "Connecting and messaging" },
-      {
-        type: "code",
-        lang: "c",
-        code: `popopx_status_t popopx_connect(popopx_t *ctx, const char *uri,
-                                uint32_t timeout_ms);
+static popopx_identity id;
+static popopx h;
 
-popopx_status_t popopx_publish(popopx_t *ctx, const char *topic,
-                               const void *payload, size_t len,
-                               uint32_t flags);
+int node_start(const popopx_transport *transport,
+               popopx_storage *storage,
+               const uint8_t issuer_pub[32])
+{
+    popopx_pal_set(popopx_pal_posix());
+    if (popopx_identity_generate(&id) != POPOPX_OK)
+        return -1;
 
-popopx_status_t popopx_subscribe(popopx_t *ctx, const char *topic,
-                                 popopx_handler_fn fn, void *user);
-
-popopx_status_t popopx_listen(popopx_t *ctx, const char *uri,
-                              popopx_peer_handler_fn peer_fn, void *user);
-`,
+    popopx_config cfg = {
+        .identity = &id,
+        .transport = transport,
+        .storage = storage,
+        .trust_anchor = issuer_pub,
+        .policy_caps = PECS_CAP_MESSAGE,
+        .crl_max_age_s = 7 * 24 * 3600,
+        .fail_closed = 1,
+        .link = 0,
+    };
+    return popopx_init(&h, &cfg);
+}`,
       },
       {
         type: "list",
+        ordered: true,
         items: [
-          "`uri` is a `popx://` address: `popx://edge.lan:7443`, `popx://ble/<device-id>`, `popx://can/0`.",
-          "Topics support a single `+` wildcard segment and a trailing `#`; scope checks apply to the concrete topic.",
-          "`flags` accepts `POPOPX_FLAG_STORE_FORWARD`, `POPOPX_FLAG_D2D`, `POPOPX_FLAG_LOSSY` and `POPOPX_FLAG_RETAIN` (edge only).",
-          "`popopx_listen` is available when `POPOPX_ENABLE_D2D` is set; it registers the node as a session responder.",
-          "Handlers must return quickly. Copy the payload if it must outlive the callback — the message buffer is reused.",
+          "`popopx_init` validates the config and binds identity, transport, storage and policy.",
+          "`popopx_pair` publishes an offer and consumes the credential URI through a `popopx_pair_bearer`.",
+          "`popopx_connect` runs Noise XX, both 97-byte binds and credential verification for a peer.",
+          "`popopx_publish` writes the topic header inside the ciphertext and sends one sealed frame.",
+          "`popopx_subscribe` records a topic filter for incoming events.",
+          "`popopx_poll` returns `PEER_UP`, `MESSAGE` or `PEER_DOWN`; the payload pointer is valid until the next poll.",
         ],
       },
-      { type: "h2", text: "Reading a message" },
       {
         type: "code",
         lang: "c",
-        code: `typedef struct {
-    const char *topic;
-    const uint8_t *data;
-    size_t len;
-    uint64_t sequence;
-    uint32_t crl_epoch;
-    const uint8_t message_id[12];
-    bool lossy;
-} popopx_msg_t;
+        title: "pair and connect",
+        code: `static int qr_publish(void *ctx, const char *uri);
+static int qr_receive(void *ctx, char *uri, size_t cap,
+                      uint32_t timeout_ms);
 
-int32_t popopx_msg_read_i32(const popopx_msg_t *msg, int32_t *out);
-size_t  popopx_msg_read(const popopx_msg_t *msg, void *out, size_t cap);
-bool    popopx_scope_allows(const popopx_msg_t *msg, const char *scope);
-`,
-      },
-      {
-        type: "p",
-        text: "Accessors validate length before copying, so a truncated frame cannot overrun a caller buffer. `popopx_scope_allows` is a belt-and-braces check for handlers that need to distinguish authorization levels; the core has already enforced the grant before the callback runs.",
-      },
-      { type: "h2", text: "Authority functions" },
-      {
-        type: "code",
-        lang: "c",
-        code: `typedef struct {
-    const uint8_t *canonical_json;  /* signature covers exactly these bytes */
-    size_t         len;
-    uint8_t        owner_public_key[32];
-    uint8_t        signature[64];
-    uint32_t       crl_epoch;
-} popopx_grant_t;
+static const popopx_pair_bearer qr = {
+    .publish = qr_publish,
+    .receive = qr_receive,
+};
 
-popopx_status_t popopx_grant_load(popopx_grant_t *out);
-popopx_status_t popopx_authorize(popopx_t *ctx, const popopx_grant_t *grant);
-popopx_status_t popopx_crl_install(popopx_t *ctx, const uint8_t *crl, size_t len);
-uint32_t        popopx_crl_epoch(const popopx_t *ctx);
-popopx_status_t popopx_provision_start(popopx_t *ctx);
-`,
-      },
-      {
-        type: "table",
-        head: ["Function", "Notes"],
-        rows: [
-          ["`popopx_grant_load`", "Reads the provisioned grant from the port's secure store. Verifies the owner signature before returning success."],
-          ["`popopx_authorize`", "Checks subject key, scopes, expiry and CRL epoch, then enables the identity for connect."],
-          ["`popopx_crl_install`", "Atomically replaces the CRL cache if the epoch is newer; older epochs are rejected to prevent rollback."],
-          ["`popopx_provision_start`", "Enters pairing mode and surfaces the QR payload through a port callback."],
-        ],
-      },
-      { type: "h2", text: "Configuration macros" },
-      {
-        type: "table",
-        head: ["Macro", "Default", "Effect"],
-        rows: [
-          ["`POPOPX_MAX_PACKET_SIZE`", "512", "Largest sealed frame; drives RX/TX and queue buffers"],
-          ["`POPOPX_QUEUE_DEPTH`", "24", "Frames retained while the link is down"],
-          ["`POPOPX_REPLAY_WINDOW`", "1024", "Sliding window bits; must be a power of two"],
-          ["`POPOPX_ENABLE_D2D`", "0", "Compiles direct sibling sessions and `popopx_listen`"],
-          ["`POPOPX_ENABLE_CRL`", "1", "Compiles CRL parsing, epoch checks and storage"],
-          ["`POPOPX_ENABLE_PERSIST_QUEUE`", "1", "Durable queue instead of RAM-only"],
-          ["`POPOPX_ENABLE_METRICS`", "0", "Exposes counters through `popopx_metrics`"],
-          ["`POPOPX_LINK_*`", "—", "Selects one link adapter for single-link builds"],
-          ["`POPOPX_LOG_LEVEL`", "2", "0 silent, 1 error, 2 info, 3 debug"],
-        ],
-      },
-      { type: "h2", text: "Memory and threading rules" },
-      {
-        type: "list",
-        items: [
-          "The core never calls `malloc` unless `POPOPX_F_ALLOW_MALLOC` is set; on MCUs, leave it off.",
-          "One context is single-threaded: every call for a given handle must come from the same task, or be externally serialized.",
-          "Callbacks run on the `popopx_poll` thread. Never call back into `popopx_*` from a callback except `popopx_msg_*` and `popopx_scope_allows`.",
-          "Static RAM is dominated by `2 × MAX_PACKET_SIZE` plus `QUEUE_DEPTH × (MAX_PACKET_SIZE + 32)`.",
-          "Session keys are zeroized by `popopx_deinit`; queued payloads are encrypted at rest by the port adapter.",
-        ],
-      },
-      { type: "h2", text: "Rust wrapper" },
-      {
-        type: "p",
-        text: "The `popopx-embedded` crate is a `no_std` wrapper over the same core. Enable `alloc` for the Linux adapter, and `defmt` for embedded logging. The safe API encodes topics as `&str` and payloads as `&[u8]`, and refuses to construct a context without a `Port` implementation.",
-      },
-      {
-        type: "code",
-        lang: "rust",
-        title: "main.rs",
-        code: `#![no_std]
-use popopx_embedded::{Config, Context, Port, PublishFlags};
-
-fn run<P: Port>(port: P) -> Result<(), popopx_embedded::Error> {
-    let mut ctx = Context::new(Config::lite(), port)?;
-    ctx.authorize_from_store()?;
-    ctx.subscribe("plant/tank/setpoint", |msg| {
-        // topic, payload and scopes are validated before this closure runs
-        handle_setpoint(msg.payload());
-    })?;
-    ctx.connect("popx://edge.lan:7443", 4_000)?;
-
-    loop {
-        ctx.publish("plant/tank/level", &level(), PublishFlags::STORE_FORWARD)?;
-        ctx.poll(1_000);
-    }
+int node_pair(void)
+{
+    return popopx_pair(&h, &qr, 120000);
 }
-`,
+
+int node_connect(const uint8_t peer_pub[32])
+{
+    /* NULL reuses the credential learned during pairing. */
+    return popopx_connect(&h, peer_pub, NULL, 0);
+}`,
       },
-      { type: "h2", text: "Porting contract" },
+      {
+        type: "callout",
+        tone: "warn",
+        title: "Do not invent a secure-storage type",
+        text: "v1.1 exposes `popopx_storage` for blobs and `popopx_signer` for signatures. `popopx_identity_storage_t` is the application-owned adapter shape shown on this site, not a symbol exported by the SDK. Implement load/persist/wipe in your board layer.",
+      },
+      { type: "h2", text: "Low-level D2D path" },
+      {
+        type: "p",
+        text: "When you already own the session and the link, write and parse frames directly. The router can forward frames between links, but it does not create sessions or credentials.",
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "seal and inject",
+        code: `popopx_d2d_frame f = {
+    .type = PECS_FRAME_DATA,
+    .flags = PECS_FRAME_FLAG_ENCRYPTED,
+    .ttl = PECS_MAX_TTL,
+    .src = self_id,
+    .dst = peer_id,
+    .seq = next_seq,
+    .payload_len = (uint16_t)ct_len,
+    .payload = ct,
+};
+uint8_t frame[PECS_MAX_FRAME_SIZE];
+popopx_d2d_header_write(frame, &f);
+memcpy(frame + PECS_D2D_HEADER_SIZE, ct, ct_len);
+
+/* Local injection uses -1 as the ingress link. */
+popopx_router_handle(&router, -1, frame, PECS_D2D_HEADER_SIZE + ct_len);`,
+      },
       {
         type: "list",
         items: [
-          "Implement `rng_bytes`, `monotonic_ms`, `link_send`, `link_recv`, `store_read`, `store_write` and `log`.",
-          "The RNG must be a CSPRNG backed by hardware entropy; a PRNG seeded with a timestamp is not conformant.",
-          "`store_write` must be atomic at the record level or report failure; the core never assumes partial writes succeeded.",
-          "The link adapter must never block inside `link_send`; queue inside the adapter and report backpressure.",
-          "Run the T1–T7 suite on real hardware before publishing a conformance claim.",
+          "`popopx_router_init` must be called on storage that outlives the router; the 8 KiB RX ring is inside the struct.",
+          "Register links with `popopx_router_link_set`; a link callback sends one complete frame and returns 0 on success.",
+          "`popopx_router_handle` forwards frames not addressed to this node, decrements TTL and never sends a frame back out of its ingress link.",
+          "`popopx_router_poll` returns one whole frame addressed to this node or broadcast.",
+        ],
+      },
+      { type: "h2", text: "Platform adapters" },
+      {
+        type: "table",
+        head: ["Target", "Status", "What the repository provides"],
+        rows: [
+          ["ESP32-S3 / ESP-IDF", "Reference example", "FreeRTOS PAL, NVS seed, UART link task"],
+          ["STM32F407 / H563", "Reference example", "CMSIS init, hardware RNG, SysTick, UART"],
+          ["POSIX host", "Reference build", "POSIX PAL; storage and transport already provided"],
+          ["nRF52840 / Zephyr", "Reference example", "`examples/zephyr_nrf52`: Zephyr PAL, UART1 link, RAM store"],
+          ["RP2040 / Pico SDK", "Reference example", "`examples/rp2040`: bare-metal PAL, UART1 link, pico_rand"],
+        ],
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "ESP-IDF setup",
+        code: `nvs_flash_init();
+popopx_pal_baremetal_set_entropy(pal_entropy, NULL);
+popopx_pal_baremetal_set_time(pal_time_ms, NULL);
+popopx_pal_set(popopx_pal_baremetal());
+
+app_identity_init(&id);                 /* NVS key "seed" */
+popopx_router_init(&router, popopx_node_id(id.pub));
+link_uart_start(&router);               /* u16-LE length + frame */`,
+      },
+      {
+        type: "p",
+        text: "The Zephyr side links `pecs` and `pecs_pal_zephyr`, then implements a whole-frame link. BLE MTU fragmentation is the application’s job: the router expects exactly one frame per `popopx_router_handle` call.",
+      },
+      { type: "h2", text: "Errors and ownership" },
+      {
+        type: "list",
+        items: [
+          "Return values are `POPOPX_OK` or a negative `POPOPX_ERR_*` code. `POPOPX_ERR_ARG` means the caller passed an impossible buffer or length.",
+          "The SDK does not allocate. Buffers are caller-owned and sizes are compile-time constants.",
+          "A payload pointer from `popopx_poll` is valid only until the next poll; copy it before yielding.",
+          "The router struct contains its RX ring; keep it static or in a long-lived allocation, never on a small task stack.",
         ],
       },
     ],
@@ -589,322 +518,220 @@ fn run<P: Port>(port: P) -> Result<(), popopx_embedded::Error> {
   {
     id: "security",
     number: "04",
-    title: "Handshake, key storage & anti-replay",
-    subtitle: "Where private keys live, how sessions die, and why replays fail.",
+    title: "Security model and storage",
+    subtitle: "Trust anchors, revocation, replay and the honest hardware boundary.",
     readTime: "10 min",
     updated: "2026-12-06",
     blocks: [
       {
         type: "p",
-        text: "This chapter is the operational security guide: how keys are generated, stored and rotated; how the handshake transcript is bound; and how replay and revocation are enforced when the network is hostile or absent.",
+        text: "PECS composes standard primitives rather than inventing a new cipher. The security argument is about where keys live, what is signed, and which failure is chosen when a check cannot be completed.",
       },
-      { type: "h2", text: "Key hierarchy" },
+      { type: "h2", text: "Trust decisions" },
       {
         type: "table",
-        head: ["Key", "Lives on", "Lifetime", "Compromise impact"],
+        head: ["Decision", "Made by", "Evidence"],
         rows: [
-          ["Owner key (Ed25519)", "Phone secure element", "Long-lived, rotated on demand", "Attacker can mint grants and CRLs for the fleet"],
-          ["Owner recovery key", "Offline / paper or hardware", "Long-lived", "Used to re-sign a new CRL and owner key"],
-          ["Device identity key (Ed25519)", "Device secure store", "Device lifetime", "One device impersonated; revoke via CRL"],
-          ["Noise static key (X25519)", "Device + grant", "Device lifetime", "One device impersonated until CRL epoch bump"],
-          ["Session keys", "RAM only", "≤ 24 h or 2^20 messages", "One session exposed; forward secrecy protects history"],
-          ["Edge pin", "Device provisioning data", "Until edge rotation", "MITM to a fake edge until re-pin"],
+          ["Is this peer authenticated?", "Noise XX + 97-byte bind", "Possession of the static key and an Ed25519 signature"],
+          ["Is this peer authorized?", "PC credential verification", "Issuer signature, subject binding, capability bits, window"],
+          ["Is the credential still valid?", "CRL + local time policy", "Issuer-signed list, increasing epoch, `crl_max_age_s`"],
+          ["Is this frame fresh?", "Replay window + session sequence", "64-frame sliding bitmap"],
         ],
       },
-      { type: "h2", text: "Provisioning sequence" },
       {
-        type: "list",
-        ordered: true,
-        items: [
-          "The device generates its Ed25519 + X25519 keypairs locally, inside secure storage.",
-          "It derives the device ID and builds a QR payload containing only public bindings and a one-time nonce.",
-          "The owner scans the code in `POPOPX Chat`; the phone displays the requested scopes and transports.",
-          "The owner approves; the phone signs the `POPOPX_AUTHORIZATION` grant with the owner key.",
-          "The signed grant returns over QR (small grants), BLE or the local edge. The device verifies and stores it.",
-          "Optionally, the device signs the nonce to prove possession of the private key to the phone before the grant is finalized.",
-        ],
+        type: "p",
+        text: "The trust anchor is pinned at provisioning time. Credential verification requires it; a credential whose issuer differs from the anchor is rejected even if its signature is valid. A self-issued credential is the narrow bootstrap exception: issuer, subject and anchor must all be the same key.",
+      },
+      { type: "h2", text: "Key storage boundary" },
+      {
+        type: "p",
+        text: "The SDK defines two interfaces. `popopx_storage` reads, writes and erases blobs (for the CRL and pairing state). `popopx_signer` exposes a public key and a sign operation, so credential and CRL signatures can stay behind a secure element.",
       },
       {
         type: "code",
-        lang: "json",
-        title: "pairing payload",
-        code: `popopx://pair?v=1
-  &id=POPX-7F2C-9A31-B4E8-D05C
-  &pk=9tK0…Qe4
-  &x=5mQ2…b1A
-  &n=7c2b91d0a4e8
-  &caps=wifi,ble
-`,
+        lang: "c",
+        title: "application-owned identity adapter",
+        code: `/* Not an SDK type: implement this shape in your board layer. */
+typedef struct popopx_identity_storage_t {
+    int (*load)(void *ctx, popopx_identity *id);
+    int (*persist)(void *ctx, const popopx_identity *id);
+    int (*wipe)(void *ctx);
+    void *ctx;
+} popopx_identity_storage_t;
+
+static int board_identity_load(void *ctx, popopx_identity *id)
+{
+    uint8_t seed[32];
+    if (secure_store_read(ctx, seed, sizeof(seed)) != 0)
+        return -1;
+    int rc = popopx_identity_from_seed(id, seed);
+    popopx_wipe(seed, sizeof(seed));
+    return rc;
+}`,
       },
       {
         type: "callout",
         tone: "warn",
-        title: "The QR contains no secrets",
-        text: "Only public keys and a nonce are encoded. Anyone can read the code; only the owner key can turn it into an authorization.",
+        title: "The seed must enter RAM for Noise",
+        text: "Noise derives the X25519 static key from the Ed25519 seed, so the 32-byte seed is present in RAM during a handshake. A secure element can protect the key at rest, gate access with a PIN or attestation, and keep signing keys off the main core. It cannot make the Noise handshake work with the seed never leaving the chip.",
       },
-      { type: "h2", text: "Secure storage per platform" },
+      {
+        type: "list",
+        items: [
+          "Use `popopx_signer` for owner-side credential and CRL signing when the key lives in hardware.",
+          "Use `popopx_wipe` on seed copies after derivation.",
+          "Do not log seeds, private keys or full credential buffers.",
+          "On MCUs without a secure element, at-rest protection is a board decision; flash read-out protection is not a substitute for a secure element.",
+        ],
+      },
+      { type: "h2", text: "Revocation semantics" },
+      {
+        type: "p",
+        text: "A CRL is a signed, epoch-stamped list of `(subject, serial)` pairs. The device verifies the issuer against its anchor, checks freshness, then persists the list. A replayed old list cannot win because `popopx_crl_store` rejects an epoch that is not strictly greater.",
+      },
       {
         type: "table",
-        head: ["Platform", "Mechanism", "Notes"],
+        head: ["Policy", "Behavior"],
         rows: [
-          ["ESP32-S3 / P4", "eFuse key blocks + flash encryption + NVS namespace", "Generate keys after enabling Secure Boot v2 and flash encryption; never in a factory image"],
-          ["STM32H5", "TrustZone secure partition + OBKeys", "Non-secure application calls the secure port API; keys never enter the non-secure world"],
-          ["nRF54 / nRF53", "CryptoCell / KMU", "Keys stay in the key management unit; the CPU sees handles"],
-          ["RP2350", "OTP + secure boot", "No dedicated key vault; pair with an external secure element for Full profile"],
-          ["ARM64 Linux", "TPM 2.0 sealed blob or root-owned 0600 file", "TPM binding is required for the Full profile; file-only is Lite"],
-          ["ATECC608", "Secure element, I2C", "Ed25519 sign/verify inside the element; X25519 via ECDH command"],
+          ["`fail_closed = 1`", "Missing or stale CRL rejects the credential"],
+          ["`fail_closed = 0`", "Missing or stale CRL returns `valid = 0`; application decides"],
+          ["`crl_max_age_s = 0`", "Local staleness gate disabled; signature and anchor still enforced"],
+          ["`now_s = 0`", "Time policy disabled for targets without an RTC; signature and anchor still enforced"],
         ],
       },
-      { type: "h2", text: "Secure Boot binding" },
       {
         type: "p",
-        text: "The identity is only as trustworthy as the firmware that uses it. PECS-Full requires the device to bind its identity to the boot state and to publish a short attestation statement during provisioning.",
+        text: "There is no CRL distribution channel in the SDK. You choose QR, BLE, HTTP, USB or a companion app, and you choose how often to retry. The SDK only guarantees that a list it accepts is signed, anchored, fresh enough for your policy, and newer than the last one.",
       },
+      { type: "h2", text: "Replay and relay behavior" },
       {
-        type: "list",
-        items: [
-          "Measure the boot chain and store the digest in a secure register (or have the secure element sign it).",
-          "The port exposes `popopx_boot_state()`; the core includes it in the grant request and in the handshake prologue.",
-          "If the boot state changes, the edge may require a re-provisioning or a firmware update grant.",
-          "Do not treat boot-state binding as full remote attestation; it proves the boot path, not arbitrary application behavior.",
-        ],
+        type: "p",
+        text: "Encrypted frames carry an 8-byte session transport sequence. The receiver keeps a 64-frame sliding bitmap; duplicates and frames older than the window are rejected. Relays decrement TTL but cannot alter the authenticated header fields without breaking the AEAD tag, except for the TTL byte that is deliberately zeroed in the AAD.",
       },
-      { type: "h2", text: "Noise_XX in detail" },
       {
         type: "table",
-        head: ["Message", "Payload", "Security property"],
+        head: ["Threat", "Mitigation", "Residual risk"],
         rows: [
-          ["→ e", "32-byte ephemeral public key + anti-DoS ticket", "Cheap to verify, hides identity"],
-          ["← e, ee, s, es", "Ephemeral + encrypted static + DH mixes", "Responder authenticated; forward secrecy from ee"],
-          ["→ s, se", "Encrypted static + DH mixes", "Initiator authenticated; transcript bound"],
+          ["Passive eavesdropping", "ChaCha20-Poly1305 end to end", "Traffic analysis of header metadata"],
+          ["Active MITM", "Noise XX + Ed25519 bind", "Compromised endpoint"],
+          ["Stolen device", "CRL entry for subject + serial", "Window before revocation is delivered"],
+          ["Compromised Edge", "No trust authority; payloads sealed", "Drop, delay or metadata observation"],
+          ["Replayed frame", "64-frame replay window + sequence", "Lost frames are not recovered by the core"],
+          ["Rollback to old CRL", "Strictly increasing epoch", "Device must have seen a newer epoch once"],
         ],
       },
-      {
-        type: "p",
-        text: "The prologue is fixed for the deployment: `POPOPX-EMBEDDED_v1` plus the edge's public key pin and the device's CRL epoch. Mixing the epoch into the prologue means a session established under an old revocation state cannot be replayed after the epoch advances.",
-      },
-      {
-        type: "code",
-        lang: "c",
-        title: "session binding",
-        code: `noise_prologue_t p = {
-    .protocol = "POPOPX-EMBEDDED_v1",
-    .edge_pin = edge_public_key,      /* 32 bytes, provisioned */
-    .crl_epoch = popopx_crl_epoch(ctx),
-    .boot_digest = popopx_boot_state(),
-};
-NoiseXX_Initialize(&hs, &p);
-/* Handshake hash now commits to protocol, pin, epoch and boot state. */
-`,
-      },
-      { type: "h2", text: "Replay protection" },
-      {
-        type: "p",
-        text: "Every frame carries a 64-bit sequence number per direction. The receiver keeps a 1024-bit bitmap of accepted sequences plus a high-water mark. A frame at or below the window edge is dropped; a frame inside the window with its bit set is a replay. Sequence state is persisted atomically with the queue so a power cut cannot reopen an old window.",
-      },
-      {
-        type: "code",
-        lang: "c",
-        title: "replay.c",
-        code: `/* Returns POPX_E_REPLAY for duplicates, POPX_OK for fresh frames. */
-popopx_status_t replay_check(popopx_replay_t *w, uint64_t seq)
-{
-    if (seq > w->high) {
-        uint64_t shift = seq - w->high;
-        if (shift >= POPOPX_REPLAY_WINDOW)
-            memset(w->bits, 0, sizeof w->bits);
-        else
-            bitmap_shift_left(w->bits, shift);
-        w->bits[0] |= 1;                 /* mark the new high-water mark */
-        w->high = seq;
-        return POPX_OK;
-    }
-    uint64_t back = w->high - seq;
-    if (back >= POPOPX_REPLAY_WINDOW)
-        return POPX_E_REPLAY;
-    if (w->bits[back >> 6] & (1ull << (back & 63)))
-        return POPX_E_REPLAY;
-    w->bits[back >> 6] |= 1ull << (back & 63);
-    return POPX_OK;
-}
-`,
-      },
-      { type: "h2", text: "Revocation via CRL" },
-      {
-        type: "p",
-        text: "A CRL is a signed statement: epoch, issue time, entries. Each entry is 48 bytes (device-ID prefix, public-key hash, revoked-at, reason, reserved). A CRL with 64 entries fits inside the 4 KiB cache recommended for the edge.",
-      },
-      {
-        type: "code",
-        lang: "json",
-        title: "CRL envelope",
-        code: `{
-  "v": 1,
-  "type": "POPOPX_CRL",
-  "epoch": 42,
-  "issued_at": "2026-12-06T09:02:11Z",
-  "entries": [
-    { "id": "POPX-7F2C-…", "key_sha256": "…", "revoked_at": "…", "reason": "device-lost" }
-  ],
-  "owner_public_key": "ed25519:…",
-  "signature": "ed25519:…"
-}
-`,
-      },
+      { type: "h2", text: "Out of scope" },
       {
         type: "list",
         items: [
-          "Old epochs are rejected; a CRL cannot be rolled back to un-revoke a device.",
-          "Devices cache the CRL; a new epoch is accepted only if it verifies and is newer.",
-          "The edge enforces the CRL at handshake; a device with a matching entry is refused before payloads.",
-          "Offline devices learn about revocation at their next contact with the edge or a sibling carrying a newer epoch.",
-        ],
-      },
-      { type: "h2", text: "Rotation and recovery" },
-      {
-        type: "list",
-        ordered: true,
-        items: [
-          "Rotate the owner key on a schedule or after any suspected compromise; the new key signs a fresh CRL and re-grants devices.",
-          "Rotate a device key by provisioning a new identity and revoking the old one in the same CRL epoch.",
-          "Keep the recovery key offline. It exists to re-establish authority, not for daily signing.",
-          "If the phone is lost, use the recovery key to sign a new owner key and bump the epoch; the fleet converges on next contact.",
-        ],
-      },
-      { type: "h2", text: "Physical attack limits" },
-      {
-        type: "list",
-        items: [
-          "Without a secure element, flash extraction defeats key confidentiality; document this in your threat model.",
-          "Secure boot + flash encryption raise the cost substantially but do not stop decapping or fault injection.",
-          "Debug ports must be permanently disabled in production; OBKey and eFuse provisioning must happen before field deployment.",
-          "A stolen device can still use cached local data until the CRL reaches it; encrypt at rest when that matters.",
+          "No remote attestation: the protocol authenticates keys, not firmware measurements.",
+          "No over-the-air update channel: OTA is a product feature, not part of PECS.",
+          "No anonymity: source and destination IDs are visible to relays.",
+          "No denial-of-service protection at the radio or IP layer.",
+          "No side-channel-hardened crypto beyond the chosen primitives and compiler output; evaluate your threat model.",
         ],
       },
       {
         type: "callout",
-        tone: "success",
-        title: "Hardening checklist",
-        text: "Secure Boot on, debug port off, keys generated on-device, grant scopes minimal, CRL epoch monitored, owner key in a secure element, recovery key offline, T1–T7 green on the exact firmware you ship.",
+        tone: "info",
+        title: "The honest summary",
+        text: "PECS gives you strong end-to-end authentication and authorization with a small, auditable surface. It does not hide metadata, it does not manage device firmware, and it does not turn a general-purpose MCU into a secure element.",
       },
     ],
   },
   {
     id: "benchmarks",
     number: "05",
-    title: "Troubleshooting & resource benchmarks",
-    subtitle: "What breaks, why, and the measured cost of every profile.",
-    readTime: "8 min",
+    title: "Benchmarks and platform notes",
+    subtitle: "Measured host numbers, v1.0 code sizes, and what to re-measure on your board.",
+    readTime: "9 min",
     updated: "2026-12-06",
     blocks: [
       {
         type: "p",
-        text: "Most deployment failures are configuration errors, not cryptography. This chapter starts with the fastest checks, then documents the measured footprint of release 1.0.0 across the reference ports.",
+        text: "Every number on this page is either measured on the repository’s crypto core or explicitly marked as not measured. There are no target latency claims for v1.1 on MCUs, because the ARM cross-compiler was not available in the measurement environment.",
       },
-      { type: "h2", text: "First ten minutes" },
-      {
-        type: "list",
-        ordered: true,
-        items: [
-          "Confirm the device has a provisioned grant: `popopx_crl_epoch()` must be non-zero and `popopx_authorize()` must return `POPX_OK`.",
-          "Check the clock. An unset RTC can make a valid grant look expired; PECS clamps, never extends, expiry.",
-          "Check the link MTU. A 512-byte sealed frame plus framing does not fit in a 20-byte BLE ATT payload without fragmentation.",
-          "Read the last error from `popopx_last_error()` and the port log before changing anything else.",
-          "If two devices share an ID, suspect a cloned flash image, not a crypto bug.",
-        ],
-      },
-      { type: "h2", text: "Error codes" },
+      { type: "h2", text: "Host measurements" },
       {
         type: "table",
-        head: ["Code", "Likely cause", "Fix"],
+        head: ["Platform", "Build", "Noise + both binds", "AEAD seal + open, 966 B"],
         rows: [
-          ["`POPX_E_AUTH`", "Grant expired, wrong subject, missing scope", "Re-provision; verify the scope name against the topic"],
-          ["`POPX_E_REVOKED`", "Device in the active CRL epoch", "Remove the entry with a new signed CRL or provision a new identity"],
-          ["`POPX_E_REPLAY`", "Sequence state lost or a replayed frame", "Ensure the queue and replay state are persisted atomically"],
-          ["`POPX_E_HANDSHAKE`", "Edge pin mismatch, prologue mismatch", "Re-pin the edge key; check the boot state and CRL epoch"],
-          ["`POPX_E_QUEUE_FULL`", "Offline longer than the queue capacity", "Increase depth or mark telemetry lossy"],
-          ["`POPX_E_PKT_SIZE`", "Payload larger than `MAX_PACKET_SIZE`", "Raise the macro or fragment at the application layer"],
-          ["`POPX_E_NOMEM`", "Buffers smaller than the config envelope", "Size RX/TX at 2× packet size, queue at depth × packet"],
+          ["Apple arm64 (M-series)", "-Os", "11.99–12.05 ms", "4.80 µs"],
+          ["Apple arm64 (M-series)", "-O2", "6.29 ms", "4.80 µs"],
+          ["x86_64 under Rosetta", "-Os", "18.7–19.0 ms", "7.01 µs"],
         ],
       },
-      { type: "h2", text: "Symptom → cause" },
-      {
-        type: "table",
-        head: ["Symptom", "Likely cause"],
-        rows: [
-          ["Handshake works once, then fails after reboot", "Replay state persisted but sequence counter reset"],
-          ["Every second frame is dropped on BLE", "Two connections share one sequence stream"],
-          ["Edge reports unknown device after a reflash", "Device key regenerated; the old grant no longer matches"],
-          ["Grant works on Wi-Fi but not on CAN", "Transport not listed in the grant's `transports`"],
-          ["Revocation takes effect in the lab but not on site", "Offline device has not seen the newer CRL epoch"],
-          ["Linux gateway fills its disk", "Queue TTL disabled or metrics flooding the log file"],
-        ],
-      },
-      { type: "h2", text: "Benchmarks" },
       {
         type: "p",
-        text: "Release 1.0.0, `-Os`, software ChaCha20-Poly1305 and Ed25519 (ref10), radio stacks excluded. Flash and RAM are the default sensor profile: CRL + persistent queue, 512-byte frames, 24-frame queue, one link.",
+        text: "The handshake number is three Noise messages plus both 97-byte bind verifications. The AEAD number is one seal and one open of a 966-byte plaintext, the default maximum after the 8-byte sequence and 16-byte tag.",
       },
+      { type: "h2", text: "Code size and static RAM" },
       {
         type: "table",
-        head: ["Platform", "Clock", "Flash", "RAM", "Handshake", "Throughput"],
+        head: ["Target", "Core code", "Router", "Session RAM", "Status"],
         rows: [
-          ["ESP32-S3 (Xtensa LX7)", "240 MHz", "61 KiB", "19 KiB", "28 ms", "212 KiB/s"],
-          ["ESP32-P4 (RISC-V)", "400 MHz", "63 KiB", "20 KiB", "18 ms", "340 KiB/s"],
-          ["STM32H563 (Cortex-M33)", "250 MHz", "58 KiB", "18 KiB", "22 ms", "260 KiB/s"],
-          ["nRF52840 (Cortex-M4F)", "64 MHz", "54 KiB", "16 KiB", "88 ms", "41 KiB/s"],
-          ["RP2350 (Cortex-M33)", "150 MHz", "56 KiB", "17 KiB", "37 ms", "120 KiB/s"],
-          ["Raspberry Pi 5 (Cortex-A76)", "2.4 GHz", "48 KiB", "12 KiB", "3.1 ms", "1.9 MiB/s"],
+          ["Cortex-M4", "19,131 B", "8,504 B with default 8 KiB RX ring", "520 B", "v1.0 measurement"],
+          ["Cortex-M33", "19,145 B", "not separately measured", "520 B", "v1.0 measurement"],
+          ["Cortex-M0+", "20,211 B", "not separately measured", "520 B", "v1.0 measurement"],
         ],
-      },
-      {
-        type: "callout",
-        tone: "info",
-        title: "Where the time goes",
-        text: "Ed25519 verification dominates the MCU handshake; ChaCha20-Poly1305 dominates throughput. Hardware SHA and AES engines do not help Noise_XX with ChaChaPoly. If the handshake budget is tight, pre-compute the edge pin verification and enable Ed25519 acceleration where the silicon offers it.",
-      },
-      { type: "h2", text: "Tuning the envelope" },
-      {
-        type: "list",
-        items: [
-          "`POPOPX_MAX_PACKET_SIZE` drives both RAM buffers; dropping from 512 to 256 saves about 1 KiB of RAM and 0.5 KiB of flash.",
-          "`POPOPX_QUEUE_DEPTH` costs roughly 96 bytes of RAM per frame plus 20 bytes of flash.",
-          "`POPOPX_ENABLE_D2D` adds about 14 KiB of flash and 5 KiB of RAM — the single biggest switch.",
-          "`POPOPX_ENABLE_CRL` costs about 7 KiB of flash; disabling it is allowed only on devices that never leave a trusted LAN.",
-          "`POPOPX_ENABLE_PERSIST_QUEUE` costs about 10 KiB of flash; disabling it means an outage after every reboot.",
-        ],
-      },
-      { type: "h2", text: "Logging" },
-      {
-        type: "code",
-        lang: "c",
-        title: "port_log.c",
-        code: `/* Route core logs through your platform logger. Never log keys or payloads. */
-void popopx_port_log(popopx_log_level_t level, const char *tag,
-                     const char *fmt, ...)
-{
-    if (level > POPOPX_LOG_LEVEL) return;
-    va_list ap;
-    va_start(ap, fmt);
-    esp_log_writev(ESP_LOG_INFO, tag, fmt, ap);
-    va_end(ap);
-}
-`,
       },
       {
         type: "callout",
         tone: "warn",
-        title: "Do not log secrets",
-        text: "The core redacts key material, but application code can still leak a grant body. Audit log statements before shipping; production builds should default to level 1.",
+        title: "These are v1.0 code sizes",
+        text: "The v1.1 tree adds credential, CRL, pairing and storage modules, so expect the core figure to grow. The router number includes its 8 KiB RX ring; subtract it when comparing against a build that overrides `PECS_RX_QUEUE_BYTES`. Re-measure with your compiler and flags before quoting a datasheet number.",
       },
-      { type: "h2", text: "Where to get help" },
+      {
+        type: "p",
+        text: "Fixed RAM outside the router ring is roughly 520 bytes per session, 200 bytes for a credential struct, 760 bytes for a 16-entry CRL struct and 64 bytes for an identity. The configurator on the home page uses these values to estimate a static budget.",
+      },
+      { type: "h2", text: "Platform status" },
+      {
+        type: "table",
+        head: ["Platform", "Adapter", "What is actually in the repository"],
+        rows: [
+          ["ESP32-S3", "FreeRTOS PAL", "`examples/esp32`: NVS identity, UART link, router RX task"],
+          ["STM32F407 / H563", "CMSIS / bare-metal", "`examples/stm32`: PAL init, identity, credential issue/verify"],
+          ["POSIX", "POSIX PAL", "Host tests and the reference build"],
+          ["nRF52840", "Zephyr PAL", "`examples/zephyr_nrf52`: UART1 whole-frame link, RAM credential store"],
+          ["RP2040", "bare-metal PAL", "`examples/rp2040`: UART1 link, `pico_rand`, RAM credential store"],
+        ],
+      },
+      { type: "h2", text: "How to reproduce" },
       {
         type: "list",
+        ordered: true,
         items: [
-          "Open an issue with the platform, SDK tag, profile and the output of `popopx_diagnostics()`.",
-          "Attach the T1–T7 results if the failure is cryptographic; attach a logic analyser capture if it is a link issue.",
-          "For commercial integrations, the conformance suite repository is the source of truth — not forum snippets.",
+          "Check out the same SDK revision you ship and record it. Benchmarks without a revision are not evidence.",
+          "Run the host test suite first. A red suite invalidates any performance number.",
+          "Build the example or product firmware with your real flags. Record `-O*`, `-mcpu`, `-mfpu`, the C library and the crypto backend.",
+          "Measure code size with the size tool for your target, not with the host binary. Separate core, router and application objects.",
+          "Measure static RAM from the map file or a linker report; include the router’s RX ring and the session table.",
+          "Time the handshake with a monotonic millisecond or cycle counter, including both bind verifications. Report the distribution, not one lucky run.",
+          "Time AEAD with a 966-byte plaintext, warm cache, and enough iterations to dominate timer resolution.",
         ],
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "timing skeleton",
+        code: `uint64_t t0 = pal_now_us();
+for (int i = 0; i < N; i++) {
+    /* m1 -> m2 -> m3, then verify both 97-byte binds */
+    run_handshake(&session, peer_pub);
+}
+uint64_t t1 = pal_now_us();
+printf("handshake avg: %.3f ms\\n", (double)(t1 - t0) / N / 1000.0);`,
+      },
+      {
+        type: "p",
+        text: "For MCU latency, the only honest answer in v1.1 is “measure on target.” The host figures describe the crypto core, not an STM32H5 or an nRF52840. Flash wait states, instruction cache, hardware RNG latency and the link stack dominate once the core leaves a desktop CPU.",
+      },
+      {
+        type: "callout",
+        tone: "success",
+        title: "What to put in your datasheet",
+        text: "Quote the SDK revision, compiler, optimization, CPU, clock, cache and crypto backend with every number. If a value was not measured on the shipping target, label it as an estimate or leave it out.",
       },
     ],
   },

@@ -11,42 +11,40 @@ type Phase = keyof ProvisioningCopy["status"];
 type Checks = Record<CheckName, CheckState>;
 type Bytes = Uint8Array<ArrayBuffer>;
 
-interface DemoGrant {
-  v: number;
-  type: string;
-  issuer: string;
-  subject: string;
-  device_public_key: string;
-  scopes: string[];
-  transports: string[];
-  issued_at: string;
-  expires_at: string;
-  crl_epoch: number;
-  nonce: string;
-}
+const OFFER_LEN = 121;
+const OFFER_SIGNED = 57;
+const OFFER_MAGIC = 0xb8;
+const CRED_HEADER = 97;
+const CRED_MAX_LABEL = 32;
+const PAIR_LABEL = new TextEncoder().encode("POPOPX-PECS-PAIR-v1");
+const CAP_MESSAGE = 0x01;
+const CAP_ROUTE = 0x02;
+const CAP_RELAY = 0x04;
+const CAP_PAIR = 0x08;
 
-interface CrlEntry {
-  id: string;
-  key_sha256: string;
-  revoked_at: string;
-  reason: string;
-}
-
-interface CrlState {
-  epoch: number;
-  entries: CrlEntry[];
-  body: Record<string, unknown> | null;
-  signature: string | null;
+interface Credential {
+  bytes: Bytes;
+  prefixLen: number;
+  labelBytes: number;
+  capabilities: number;
+  serial: number;
+  notBefore: number;
+  notAfter: number;
 }
 
 const PENDING: Checks = {
   signature: "pending",
-  binding: "pending",
+  subject: "pending",
   possession: "pending",
-  crl: "pending",
+  window: "pending",
 };
 
-const EMPTY_CRL: CrlState = { epoch: 41, entries: [], body: null, signature: null };
+const CAP_LABELS: { bit: number; name: string }[] = [
+  { bit: CAP_MESSAGE, name: "MESSAGE" },
+  { bit: CAP_ROUTE, name: "ROUTE" },
+  { bit: CAP_RELAY, name: "RELAY" },
+  { bit: CAP_PAIR, name: "PAIR" },
+];
 
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -56,21 +54,12 @@ function toB64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function fromB64Url(value: string): Bytes {
-  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
-  const binary = atob(padded);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
-  return out;
-}
-
 function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function randomHex(bytes: number): string {
-  return toHex(crypto.getRandomValues(new Uint8Array(bytes)));
+function randomBytes(length: number): Bytes {
+  return crypto.getRandomValues(new Uint8Array(length));
 }
 
 async function sha256(bytes: Bytes): Promise<Bytes> {
@@ -94,12 +83,81 @@ function crockford(bytes: Uint8Array, length: number): string {
   return out.slice(0, length);
 }
 
-function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
-  const record = value as Record<string, unknown>;
-  const keys = Object.keys(record).sort();
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(",")}}`;
+function concat(...parts: Uint8Array[]): Bytes {
+  const total = parts.reduce((sum, part) => sum + part.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+function hexDump(bytes: Uint8Array): string {
+  const lines: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += 16) {
+    const chunk = bytes.slice(offset, offset + 16);
+    const hex = Array.from(chunk, (byte) => byte.toString(16).padStart(2, "0")).join(" ");
+    const ascii = Array.from(chunk, (byte) =>
+      byte >= 32 && byte <= 126 ? String.fromCharCode(byte) : ".",
+    ).join("");
+    lines.push(`${offset.toString(16).padStart(4, "0")}  ${hex.padEnd(47)}  ${ascii}`);
+  }
+  return lines.join("\n");
+}
+
+function signedLabel(): Bytes {
+  const out = new Uint8Array(32);
+  out.set(PAIR_LABEL);
+  return out;
+}
+
+function buildOffer(publicKey: Bytes, nonce: Bytes, notAfter: number, signature: Bytes): Bytes {
+  const out = new Uint8Array(OFFER_LEN);
+  const view = new DataView(out.buffer);
+  out[0] = OFFER_MAGIC;
+  out.set(publicKey, 1);
+  out.set(nonce, 33);
+  view.setBigInt64(49, BigInt(notAfter), true);
+  out.set(signature, OFFER_SIGNED);
+  return out;
+}
+
+function buildCredentialBytes(
+  issuer: Bytes,
+  subject: Bytes,
+  capabilities: number,
+  serial: number,
+  notBefore: number,
+  notAfter: number,
+  label: Uint8Array,
+  signature: Bytes,
+): Credential {
+  const labelBytes = label.slice(0, CRED_MAX_LABEL);
+  const prefixLen = CRED_HEADER + labelBytes.length;
+  const out = new Uint8Array(prefixLen + signature.length);
+  const view = new DataView(out.buffer);
+  out[0] = 0x50;
+  out[1] = 0x43;
+  out[2] = 1;
+  out[3] = 0;
+  view.setUint16(4, capabilities, true);
+  view.setBigUint64(8, BigInt(serial), true);
+  view.setBigInt64(16, BigInt(notBefore), true);
+  view.setBigInt64(24, BigInt(notAfter), true);
+  out.set(issuer, 32);
+  out.set(subject, 64);
+  out[96] = labelBytes.length;
+  out.set(labelBytes, 97);
+  out.set(signature, prefixLen);
+  return { bytes: out, prefixLen, labelBytes: labelBytes.length, capabilities, serial, notBefore, notAfter };
+}
+
+function tamperCaps(credential: Credential): Credential {
+  const bytes = credential.bytes.slice();
+  bytes[4] = (bytes[4] ^ 0x7f) & 0xff;
+  return { ...credential, bytes, capabilities: new DataView(bytes.buffer).getUint16(4, true) };
 }
 
 export function ProvisioningDemo() {
@@ -111,23 +169,18 @@ export function ProvisioningDemo() {
   const [busy, setBusy] = useState(false);
   const [label, setLabel] = useState("");
   const [deviceId, setDeviceId] = useState<string | null>(null);
-  const [signature, setSignature] = useState<string | null>(null);
-  const [grant, setGrant] = useState<DemoGrant | null>(null);
+  const [credential, setCredential] = useState<Credential | null>(null);
   const [checks, setChecks] = useState<Checks>(PENDING);
-  const [crl, setCrl] = useState<CrlState>(EMPTY_CRL);
   const [log, setLog] = useState<string[]>([p.terminalIdle]);
   const [qr, setQr] = useState<string | null>(null);
-  const [tampered, setTampered] = useState(false);
 
   const ownerKeys = useRef<CryptoKeyPair | null>(null);
   const ownerPublic = useRef<Bytes | null>(null);
   const deviceKeys = useRef<CryptoKeyPair | null>(null);
   const devicePublic = useRef<Bytes | null>(null);
-  const devicePublicB64 = useRef<string | null>(null);
+  const offer = useRef<Bytes | null>(null);
+  const credentialRef = useRef<Credential | null>(null);
   const deviceIdRef = useRef<string | null>(null);
-  const grantRef = useRef<DemoGrant | null>(null);
-  const signatureRef = useRef<string | null>(null);
-  const crlRef = useRef<CrlState>(EMPTY_CRL);
   const busyRef = useRef(false);
   const terminal = useRef<HTMLDivElement>(null);
 
@@ -174,63 +227,50 @@ export function ProvisioningDemo() {
       const name = label.trim() || "unlabeled-node";
       setLog([
         `$ popopx-provision --label "${name}"`,
-        "> crypto.getRandomValues · keys stay in this tab",
+        "> Ed25519 keypairs · offer 0xB8 · local only",
       ]);
       const [device, owner] = await Promise.all([
         crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]),
         crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]),
       ]);
-      const devicePublicBytes = new Uint8Array(
-        await crypto.subtle.exportKey("raw", device.publicKey),
-      );
-      const ownerPublicBytes = new Uint8Array(await crypto.subtle.exportKey("raw", owner.publicKey));
-      const digest = await sha256(devicePublicBytes);
+      const devicePub = new Uint8Array(await crypto.subtle.exportKey("raw", device.publicKey));
+      const ownerPub = new Uint8Array(await crypto.subtle.exportKey("raw", owner.publicKey));
+      const digest = await sha256(devicePub);
       const id = `POPX-${(crockford(digest, 16).match(/.{4}/g) ?? []).join("-")}`;
-      const now = new Date();
-      const expires = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-      const nextGrant: DemoGrant = {
-        v: 1,
-        type: "POPOPX_AUTHORIZATION",
-        issuer: "popx:owner:9c1e71f0",
-        subject: `popx:device:${id}`,
-        device_public_key: `ed25519:${toB64Url(devicePublicBytes)}`,
-        scopes: ["msg:publish", "msg:subscribe", "actuate:motor1"],
-        transports: ["wifi", "ble", "can"],
-        issued_at: now.toISOString(),
-        expires_at: expires.toISOString(),
-        crl_epoch: 41,
-        nonce: randomHex(6),
-      };
+
+      const nonce = randomBytes(16);
+      const prefix = new Uint8Array(OFFER_SIGNED);
+      prefix[0] = OFFER_MAGIC;
+      prefix.set(devicePub, 1);
+      prefix.set(nonce, 33);
+      new DataView(prefix.buffer).setBigInt64(49, 0n, true);
+      const signature = new Uint8Array(
+        await crypto.subtle.sign({ name: "Ed25519" }, device.privateKey, concat(signedLabel(), prefix)),
+      );
+      const nextOffer = buildOffer(devicePub, nonce, 0, signature);
 
       ownerKeys.current = owner;
-      ownerPublic.current = ownerPublicBytes;
+      ownerPublic.current = ownerPub;
       deviceKeys.current = device;
-      devicePublic.current = devicePublicBytes;
-      devicePublicB64.current = toB64Url(devicePublicBytes);
+      devicePublic.current = devicePub;
       deviceIdRef.current = id;
-      grantRef.current = nextGrant;
-      signatureRef.current = null;
-      crlRef.current = EMPTY_CRL;
+      offer.current = nextOffer;
+      credentialRef.current = null;
 
       setDeviceId(id);
-      setGrant(nextGrant);
-      setSignature(null);
+      setCredential(null);
       setChecks(PENDING);
-      setCrl(EMPTY_CRL);
       setPhase("generated");
-      setTampered(false);
-      setQr(null);
       appendLog([
-        `✓ Ed25519 device keypair · ${id}`,
+        `✓ device Ed25519 keypair · ${id}`,
+        `✓ offer 0xB8 · ${OFFER_LEN} B · self-signed`,
         "✓ owner keypair (demo, in-memory)",
-        "> awaiting owner signature",
+        "> awaiting owner credential",
       ]);
 
-      const payload =
-        `popopx://pair?v=1&id=${id}&pk=${toB64Url(devicePublicBytes)}` +
-        `&n=${nextGrant.nonce}&caps=wifi,ble,can`;
+      const uri = `popopx://pair?v=1&d=${toB64Url(nextOffer)}`;
       const QRCode = (await import("qrcode")).default;
-      const dataUrl = await QRCode.toDataURL(payload, {
+      const dataUrl = await QRCode.toDataURL(uri, {
         errorCorrectionLevel: "M",
         margin: 1,
         width: 260,
@@ -249,24 +289,50 @@ export function ProvisioningDemo() {
   };
 
   const sign = async (): Promise<boolean> => {
-    const current = grantRef.current;
-    if (!current || !ownerKeys.current) return false;
+    const owner = ownerKeys.current;
+    const issuer = ownerPublic.current;
+    const subject = devicePublic.current;
+    if (!owner || !issuer || !subject) return false;
     try {
-      const bytes = new TextEncoder().encode(stableStringify(current));
-      const signatureBytes = await crypto.subtle.sign(
-        { name: "Ed25519" },
-        ownerKeys.current.privateKey,
-        bytes,
+      const now = Math.floor(Date.now() / 1000);
+      const labelBytes = new TextEncoder().encode(label.trim() || "unlabeled-node").slice(0, CRED_MAX_LABEL);
+      const capabilities = CAP_MESSAGE | CAP_ROUTE;
+      const prefix = buildCredentialBytes(
+        issuer,
+        subject,
+        capabilities,
+        1,
+        now,
+        now + 7 * 24 * 3600,
+        labelBytes,
+        new Uint8Array(64),
       );
-      const sig = toB64Url(new Uint8Array(signatureBytes));
-      signatureRef.current = sig;
-      setSignature(sig);
+      const signature = new Uint8Array(
+        await crypto.subtle.sign(
+          { name: "Ed25519" },
+          owner.privateKey,
+          prefix.bytes.slice(0, prefix.prefixLen),
+        ),
+      );
+      const next = buildCredentialBytes(
+        issuer,
+        subject,
+        capabilities,
+        1,
+        now,
+        now + 7 * 24 * 3600,
+        labelBytes,
+        signature,
+      );
+      credentialRef.current = next;
+      setCredential(next);
       setChecks(PENDING);
       setPhase("authorized");
       appendLog([
         `$ popopx-provision authorize ${deviceIdRef.current}`,
-        "✓ POPOPX_AUTHORIZATION signed · Ed25519 · JCS",
-        "> token ready for verification",
+        `✓ PC credential · ${next.bytes.length} B · label ${next.labelBytes} B`,
+        "✓ Ed25519 signature over bytes [0, 97+N)",
+        "> ready for local verification",
       ]);
       return true;
     } catch (error) {
@@ -275,36 +341,28 @@ export function ProvisioningDemo() {
     }
   };
 
-  const checkGrant = async (
-    current: DemoGrant,
-    sig: string,
-    crlState: CrlState,
-  ): Promise<Checks> => {
+  const checkCredential = async (current: Credential): Promise<Checks> => {
     const results: Checks = {
       signature: "fail",
-      binding: "fail",
+      subject: "fail",
       possession: "fail",
-      crl: "pass",
+      window: "fail",
     };
-    const ownerBytes = ownerPublic.current;
-    const devPub = devicePublicB64.current;
-    const id = deviceIdRef.current;
-    if (!ownerBytes || !devPub || !id) return results;
+    const issuer = ownerPublic.current;
+    const subject = devicePublic.current;
+    const device = deviceKeys.current;
+    const currentOffer = offer.current;
+    if (!issuer || !subject || !device || !currentOffer) return results;
 
     try {
-      const ownerKey = await crypto.subtle.importKey(
-        "raw",
-        ownerBytes,
-        { name: "Ed25519" },
-        false,
-        ["verify"],
-      );
-      const bytes = new TextEncoder().encode(stableStringify(current));
+      const ownerKey = await crypto.subtle.importKey("raw", issuer, { name: "Ed25519" }, false, [
+        "verify",
+      ]);
       results.signature = (await crypto.subtle.verify(
         { name: "Ed25519" },
         ownerKey,
-        fromB64Url(sig),
-        bytes,
+        current.bytes.slice(current.prefixLen),
+        current.bytes.slice(0, current.prefixLen),
       ))
         ? "pass"
         : "fail";
@@ -312,142 +370,119 @@ export function ProvisioningDemo() {
       results.signature = "fail";
     }
 
-    const embedded = current.device_public_key.replace(/^ed25519:/, "");
-    results.binding =
-      current.subject === `popx:device:${id}` && embedded === devPub ? "pass" : "fail";
+    results.subject = toHex(current.bytes.slice(64, 96)) === toHex(subject) ? "pass" : "fail";
 
     try {
-      const challenge = crypto.getRandomValues(new Uint8Array(32));
-      const keys = deviceKeys.current;
-      if (!keys) throw new Error("no device key");
-      const proof = await crypto.subtle.sign({ name: "Ed25519" }, keys.privateKey, challenge);
-      const verifyKey = await crypto.subtle.importKey(
-        "raw",
-        fromB64Url(embedded),
+      const offerKey = await crypto.subtle.importKey("raw", subject, { name: "Ed25519" }, false, [
+        "verify",
+      ]);
+      const offerPrefix = currentOffer.slice(0, OFFER_SIGNED);
+      const offerOk = await crypto.subtle.verify(
         { name: "Ed25519" },
-        false,
-        ["verify"],
+        offerKey,
+        currentOffer.slice(OFFER_SIGNED),
+        concat(signedLabel(), offerPrefix),
       );
-      results.possession = (await crypto.subtle.verify(
-        { name: "Ed25519" },
-        verifyKey,
-        proof,
-        challenge,
-      ))
-        ? "pass"
-        : "fail";
+      const offerSubject = toHex(currentOffer.slice(1, 33)) === toHex(subject);
+      results.possession = offerOk && offerSubject ? "pass" : "fail";
     } catch {
       results.possession = "fail";
     }
 
-    const hit = crlState.entries.some((entry) => entry.id === id);
-    if (crlState.entries.length && crlState.signature && crlState.body) {
-      try {
-        const ownerKey = await crypto.subtle.importKey(
-          "raw",
-          ownerBytes,
-          { name: "Ed25519" },
-          false,
-          ["verify"],
-        );
-        const valid = await crypto.subtle.verify(
-          { name: "Ed25519" },
-          ownerKey,
-          fromB64Url(crlState.signature),
-          new TextEncoder().encode(stableStringify(crlState.body)),
-        );
-        results.crl = valid ? (hit ? "revoked" : "pass") : "fail";
-      } catch {
-        results.crl = "fail";
-      }
-    } else {
-      results.crl = hit ? "revoked" : "pass";
-    }
+    const now = Math.floor(Date.now() / 1000);
+    results.window =
+      now >= current.notBefore && (current.notAfter === 0 || now < current.notAfter)
+        ? "pass"
+        : "expired";
     return results;
   };
 
   const verifyNow = async (): Promise<void> => {
-    const current = grantRef.current;
-    const sig = signatureRef.current;
-    if (!current || !sig) return;
-    const results = await checkGrant(current, sig, crlRef.current);
+    const current = credentialRef.current;
+    if (!current) return;
+    const results = await checkCredential(current);
     setChecks(results);
     const next: Phase =
-      results.crl === "revoked"
-        ? "revoked"
-        : results.signature !== "pass" || results.binding !== "pass" || results.possession !== "pass"
-          ? "tampered"
-          : results.crl === "pass"
-            ? "verified"
-            : "tampered";
+      results.window === "expired"
+        ? "expired"
+        : results.signature === "pass" && results.subject === "pass" && results.possession === "pass"
+          ? "verified"
+          : "tampered";
     setPhase(next);
     appendLog([
       `$ popopx-provision verify ${deviceIdRef.current}`,
-      results.signature === "pass" ? "✓ owner signature valid" : "✗ signature mismatch",
-      results.binding === "pass" ? "✓ subject key binding" : "✗ subject key mismatch",
-      results.possession === "pass" ? "✓ device possession proof" : "✗ possession proof failed",
-      results.crl === "revoked"
-        ? "✗ CRL hit · device revoked"
-        : results.crl === "pass"
-          ? "✓ CRL epoch clear"
-          : "✗ CRL verification failed",
+      results.signature === "pass" ? "✓ issuer signature valid" : "✗ signature mismatch",
+      results.subject === "pass" ? "✓ subject key equals device" : "✗ subject key mismatch",
+      results.possession === "pass" ? "✓ 0xB8 offer binding valid" : "✗ offer binding failed",
+      results.window === "pass" ? "✓ inside validity window" : "✗ outside validity window",
     ]);
   };
 
   const tamper = async (): Promise<void> => {
-    const current = grantRef.current;
-    const sig = signatureRef.current;
-    if (!current || !sig) return;
-    const mutated: DemoGrant = { ...current, scopes: [...current.scopes, "actuate:door"] };
-    grantRef.current = mutated;
-    setGrant(mutated);
-    setTampered(true);
-    const results = await checkGrant(mutated, sig, crlRef.current);
+    const current = credentialRef.current;
+    if (!current) return;
+    const mutated = tamperCaps(current);
+    credentialRef.current = mutated;
+    setCredential(mutated);
+    const results = await checkCredential(mutated);
     setChecks(results);
-    setPhase(results.crl === "revoked" ? "revoked" : "tampered");
+    setPhase("tampered");
     appendLog([
-      "> mutating grant · scopes += actuate:door",
-      "✗ signature no longer covers the body",
-      "→ verification rejects before any frame is sent",
+      "> flipping capability byte at offset 4",
+      "✗ signature no longer covers the credential",
+      "→ rejected before any session opens",
     ]);
   };
 
-  const revoke = async (): Promise<void> => {
-    const current = grantRef.current;
-    const sig = signatureRef.current;
+  const expire = async (): Promise<void> => {
     const owner = ownerKeys.current;
-    const id = deviceIdRef.current;
-    const pub = devicePublic.current;
-    if (!current || !sig || !owner || !id || !pub) return;
-    const keyHash = toHex(await sha256(pub));
-    const body: Record<string, unknown> = {
-      v: 1,
-      type: "POPOPX_CRL",
-      epoch: 42,
-      issued_at: new Date().toISOString(),
-      entries: [{ id, key_sha256: keyHash, revoked_at: new Date().toISOString(), reason: "device-lost" }],
-    };
-    const signatureBytes = await crypto.subtle.sign(
-      { name: "Ed25519" },
-      owner.privateKey,
-      new TextEncoder().encode(stableStringify(body)),
-    );
-    const nextCrl: CrlState = {
-      epoch: 42,
-      entries: body.entries as CrlEntry[],
-      body,
-      signature: toB64Url(new Uint8Array(signatureBytes)),
-    };
-    crlRef.current = nextCrl;
-    setCrl(nextCrl);
-    const results = await checkGrant(current, sig, nextCrl);
-    setChecks(results);
-    setPhase("revoked");
-    appendLog([
-      "$ popopx-provision crl sign --epoch 42",
-      "✓ CRL signed by the owner key",
-      `✗ ${id} refused at the next handshake`,
-    ]);
+    const issuer = ownerPublic.current;
+    const subject = devicePublic.current;
+    const current = credentialRef.current;
+    if (!owner || !issuer || !subject || !current) return;
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      const labelBytes = current.bytes.slice(97, 97 + current.labelBytes);
+      const prefix = buildCredentialBytes(
+        issuer,
+        subject,
+        current.capabilities,
+        current.serial,
+        now - 7200,
+        now - 60,
+        labelBytes,
+        new Uint8Array(64),
+      );
+      const signature = new Uint8Array(
+        await crypto.subtle.sign(
+          { name: "Ed25519" },
+          owner.privateKey,
+          prefix.bytes.slice(0, prefix.prefixLen),
+        ),
+      );
+      const next = buildCredentialBytes(
+        issuer,
+        subject,
+        current.capabilities,
+        current.serial,
+        now - 7200,
+        now - 60,
+        labelBytes,
+        signature,
+      );
+      credentialRef.current = next;
+      setCredential(next);
+      const results = await checkCredential(next);
+      setChecks(results);
+      setPhase("expired");
+      appendLog([
+        "$ popopx-provision expire --not-after now-60",
+        "✓ credential re-signed by the owner",
+        "✗ not_after is in the past · rejected offline",
+      ]);
+    } catch (error) {
+      appendLog([`✗ ${error instanceof Error ? error.message : String(error)}`]);
+    }
   };
 
   const reset = (): void => {
@@ -455,18 +490,13 @@ export function ProvisioningDemo() {
     ownerPublic.current = null;
     deviceKeys.current = null;
     devicePublic.current = null;
-    devicePublicB64.current = null;
+    offer.current = null;
+    credentialRef.current = null;
     deviceIdRef.current = null;
-    grantRef.current = null;
-    signatureRef.current = null;
-    crlRef.current = EMPTY_CRL;
     setDeviceId(null);
-    setGrant(null);
-    setSignature(null);
+    setCredential(null);
     setChecks(PENDING);
-    setCrl(EMPTY_CRL);
     setQr(null);
-    setTampered(false);
     setPhase(supported === false ? "unsupported" : "idle");
     setLog([p.terminalIdle]);
   };
@@ -479,7 +509,8 @@ export function ProvisioningDemo() {
     await verifyNow();
   };
 
-  const token = grant && signature ? JSON.stringify({ ...grant, signature }, null, 2) : null;
+  const token = credential ? hexDump(credential.bytes) : null;
+  const hasCredential = Boolean(credential);
 
   const statusTone: Record<Phase, { className: string; icon: ReactNode }> = {
     idle: {
@@ -502,7 +533,7 @@ export function ProvisioningDemo() {
       className: "border-[#ff7a8a]/30 bg-[#ff7a8a]/[0.07] text-[#ff9aa6]",
       icon: <AlertTriangle size={14} />,
     },
-    revoked: {
+    expired: {
       className: "border-amber-soft/30 bg-amber-soft/[0.07] text-amber-soft",
       icon: <AlertTriangle size={14} />,
     },
@@ -515,7 +546,7 @@ export function ProvisioningDemo() {
   const checkIcon = (state: CheckState) => {
     if (state === "pass") return <CheckCircle size={14} className="text-signal-400/85" />;
     if (state === "fail") return <Close size={14} className="text-[#ff9aa6]" />;
-    if (state === "revoked") return <AlertTriangle size={14} className="text-amber-soft" />;
+    if (state === "expired") return <AlertTriangle size={14} className="text-amber-soft" />;
     return <span className="h-1.5 w-1.5 rounded-full bg-white/25" />;
   };
 
@@ -524,7 +555,7 @@ export function ProvisioningDemo() {
       ? "text-signal-300/85"
       : state === "fail"
         ? "text-[#ff9aa6]"
-        : state === "revoked"
+        : state === "expired"
           ? "text-amber-soft"
           : "text-white/28";
 
@@ -610,7 +641,7 @@ export function ProvisioningDemo() {
             <Button
               variant="glass"
               size="sm"
-              disabled={busy || !signature || phase === "revoked"}
+              disabled={busy || !hasCredential || phase === "tampered" || phase === "expired"}
               onClick={() => void withBusy(verifyNow)}
             >
               {p.verify}
@@ -618,7 +649,7 @@ export function ProvisioningDemo() {
             <Button
               variant="glass"
               size="sm"
-              disabled={busy || !signature || tampered || phase === "revoked"}
+              disabled={busy || !hasCredential || phase === "tampered" || phase === "expired"}
               onClick={() => void withBusy(tamper)}
             >
               {p.tamper}
@@ -626,10 +657,10 @@ export function ProvisioningDemo() {
             <Button
               variant="glass"
               size="sm"
-              disabled={busy || !signature || phase === "revoked"}
-              onClick={() => void withBusy(revoke)}
+              disabled={busy || !hasCredential || phase === "tampered" || phase === "expired"}
+              onClick={() => void withBusy(expire)}
             >
-              {p.revoke}
+              {p.expire}
             </Button>
             <Button
               variant="glass"
@@ -701,31 +732,29 @@ export function ProvisioningDemo() {
             </div>
           </div>
 
-          <div className="mt-4 rounded-xl border border-white/[0.07] bg-white/[0.02] px-3.5 py-3">
-            <div className="flex items-center justify-between">
-              <span className="mono-label !text-[8.5px]">{p.tableLabel}</span>
-              <span className="font-mono text-[9px] text-white/40">epoch {crl.epoch}</span>
-            </div>
-            {crl.entries.length ? (
-              <div className="mt-1.5 space-y-1">
-                {crl.entries.map((entry) => (
-                  <div key={entry.id} className="flex items-center gap-2 font-mono text-[9px]">
-                    <span className="truncate text-[#ff9aa6]/80">{entry.id}</span>
-                    <span className="ml-auto shrink-0 text-white/30">{entry.reason}</span>
-                  </div>
-                ))}
+          {credential ? (
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2">
+                <div className="mono-label !text-[8px]">PC</div>
+                <div className="mt-1 font-mono text-[10px] text-white/62">
+                  {credential.bytes.length} B · label {credential.labelBytes} B
+                </div>
               </div>
-            ) : (
-              <p className="mt-1 text-[9.5px] text-white/26">{p.tableWaiting}</p>
-            )}
-          </div>
+              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2">
+                <div className="mono-label !text-[8px]">window</div>
+                <div className="mt-1 font-mono text-[10px] text-white/62">
+                  {credential.notAfter - credential.notBefore} s
+                </div>
+              </div>
+            </div>
+          ) : null}
 
-          {grant ? (
+          {credential ? (
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
               <span className="mono-label mr-1 !text-[8.5px]">{p.scopesLabel}</span>
-              {grant.scopes.map((scope) => (
-                <span key={scope} className="chip !px-2 !py-0.5 !text-[8.5px] !text-brand-200/70">
-                  {scope}
+              {CAP_LABELS.filter((cap) => credential.capabilities & cap.bit).map((cap) => (
+                <span key={cap.bit} className="chip !px-2 !py-0.5 !text-[8.5px] !text-brand-200/70">
+                  {cap.name}
                 </span>
               ))}
             </div>
@@ -776,8 +805,8 @@ export function ProvisioningDemo() {
                 </div>
                 <CodeBlock
                   code={token}
-                  lang="json"
-                  title={p.tokenTitle}
+                  lang="text"
+                  title={`${p.tokenTitle} · ${credential?.bytes.length} B`}
                   maxHeight="16rem"
                   showCopy={false}
                   className="flex-1"

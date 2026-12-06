@@ -16,6 +16,7 @@ const SECTION_IDS: SectionId[] = [
   "overview",
   "capabilities",
   "pecs",
+  "trust",
   "examples",
   "quickstart",
   "docs",

@@ -7,7 +7,7 @@ import { Configurator } from "./Configurator";
 import { Check, FileCode } from "./Icons";
 import { Reveal, SectionHeading } from "./ui";
 
-const ORDER: ExampleId[] = ["esp32", "stm32", "d2d", "gateway"];
+const ORDER: ExampleId[] = ["esp32", "stm32", "nordic", "rp2040", "d2d"];
 
 export function Examples() {
   const { t } = useSite();

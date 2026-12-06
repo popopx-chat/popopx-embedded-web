@@ -7,14 +7,7 @@ import { RichText, Reveal, SectionHeading } from "./ui";
 
 type LeafNodeId = Exclude<TopologyNodeId, "wallet" | "edge">;
 
-const NODE_ORDER: LeafNodeId[] = [
-  "esp32",
-  "stm32",
-  "nordic",
-  "nxp",
-  "riscv",
-  "linux",
-];
+const NODE_ORDER: LeafNodeId[] = ["esp32", "stm32", "nordic", "rp2040"];
 
 const NODE_CODES: Record<TopologyNodeId, string> = {
   wallet: "W",
@@ -22,39 +15,35 @@ const NODE_CODES: Record<TopologyNodeId, string> = {
   esp32: "S3",
   stm32: "H5",
   nordic: "54",
-  nxp: "MCX",
-  riscv: "RV",
-  linux: "Pi",
+  rp2040: "RP",
 };
 
 const WALLET_EDGE_PATH = "M 258 225 C 300 200 330 250 370 225";
+const WALLET_TO_DEVICE = "M 258 150 C 420 60 600 36 760 78";
+const DIRECT_PATH = "M 824 120 C 852 138 852 138 824 156";
 
 const NODE_PATHS: Record<LeafNodeId, string> = {
-  esp32: "M 598 225 C 626 225 638 92 668 92",
-  stm32: "M 598 225 C 628 225 640 236 668 236",
-  nordic: "M 598 225 C 660 225 696 92 812 92",
-  nxp: "M 598 225 C 668 225 704 236 812 236",
-  riscv: "M 598 225 C 636 225 636 380 668 380",
-  linux: "M 598 225 C 686 225 700 380 812 380",
+  esp32: "M 598 225 C 650 225 690 78 760 78",
+  stm32: "M 598 225 C 650 225 690 198 760 198",
+  nordic: "M 598 225 C 650 225 690 318 760 318",
+  rp2040: "M 598 225 C 660 225 700 438 760 438",
 };
 
-const NODE_POSITIONS: Record<
-  Exclude<TopologyNodeId, "wallet" | "edge">,
-  { x: number; y: number }
-> = {
-  esp32: { x: 668, y: 50 },
-  nordic: { x: 812, y: 50 },
-  stm32: { x: 668, y: 194 },
-  nxp: { x: 812, y: 194 },
-  riscv: { x: 668, y: 338 },
-  linux: { x: 812, y: 338 },
+const NODE_POSITIONS: Record<LeafNodeId, { x: number; y: number }> = {
+  esp32: { x: 760, y: 36 },
+  stm32: { x: 760, y: 156 },
+  nordic: { x: 760, y: 276 },
+  rp2040: { x: 760, y: 396 },
 };
+
+function clip(value: string, max = 21): string {
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
 
 function NodeGlyph({ id }: { id: TopologyNodeId }) {
   if (id === "wallet") return <Phone size={16} />;
   if (id === "edge") return <Network size={16} />;
-  if (id === "linux") return <Cpu size={16} />;
-  return <Shield size={16} />;
+  return id === "rp2040" ? <Cpu size={16} /> : <Shield size={16} />;
 }
 
 function NodeCard({
@@ -65,7 +54,7 @@ function NodeCard({
   active,
   onSelect,
 }: {
-  id: Exclude<TopologyNodeId, "wallet" | "edge">;
+  id: LeafNodeId;
   x: number;
   y: number;
   selected: boolean;
@@ -138,7 +127,7 @@ function NodeCard({
         fill="rgba(255,255,255,0.38)"
         letterSpacing="0.02em"
       >
-        {node.sublabel.length > 23 ? `${node.sublabel.slice(0, 22)}…` : node.sublabel}
+        {clip(node.sublabel, 23)}
       </text>
       <circle cx={x + 12} cy={y + 66} r={2} fill={selected ? "#7ef0bd" : "#5856d6"} />
       <text
@@ -148,7 +137,7 @@ function NodeCard({
         fontSize="7.4"
         fill={selected ? "#7ef0bd" : "rgba(255,255,255,0.42)"}
       >
-        {node.facts[1]?.v ?? "PECS"}
+        {clip(node.facts[1]?.v ?? "PECS", 22)}
       </text>
     </g>
   );
@@ -170,17 +159,31 @@ function DesktopTopology({
   onSelect: (id: TopologyNodeId) => void;
 }) {
   const { t } = useSite();
+  const directActive = flowId === "d2d" && activeActor !== "wallet";
+  const edgeDimmed = flowId === "d2d";
+
   const activePath =
-    activeActor === "wallet"
-      ? WALLET_EDGE_PATH
-      : activeActor === "edge"
-        ? (flowId === "authorization" ? WALLET_EDGE_PATH : NODE_PATHS.esp32)
-        : NODE_PATHS[activeActor] ?? WALLET_EDGE_PATH;
+    flowId === "d2d"
+      ? activeActor === "wallet"
+        ? WALLET_TO_DEVICE
+        : activeActor === "esp32" || activeActor === "stm32"
+          ? DIRECT_PATH
+          : NODE_PATHS[activeActor as LeafNodeId] ?? DIRECT_PATH
+      : flowId === "authorization"
+        ? activeActor === "wallet"
+          ? WALLET_TO_DEVICE
+          : activeActor === "esp32"
+            ? NODE_PATHS.esp32
+            : WALLET_EDGE_PATH
+        : activeActor === "edge"
+          ? NODE_PATHS.nordic
+          : NODE_PATHS[activeActor as LeafNodeId] ?? WALLET_EDGE_PATH;
+
   const strokeColor = flowId === "authorization" ? "#45e0a0" : "#8f8cff";
 
   return (
     <svg
-      viewBox="0 0 960 480"
+      viewBox="0 0 960 500"
       className="hidden w-full md:block"
       role="group"
       aria-label={t.topology.diagramLabel}
@@ -195,7 +198,7 @@ function DesktopTopology({
         </linearGradient>
       </defs>
 
-      <rect x="0" y="0" width="960" height="480" rx="20" fill="url(#topo-dots)" />
+      <rect x="0" y="0" width="960" height="500" rx="20" fill="url(#topo-dots)" />
 
       <text x="28" y="108" fontFamily="var(--font-mono)" fontSize="9" fill="rgba(255,255,255,0.32)" letterSpacing="0.16em">
         {t.topology.layers.identity.toUpperCase()}
@@ -203,25 +206,22 @@ function DesktopTopology({
       <text x="370" y="108" fontFamily="var(--font-mono)" fontSize="9" fill="rgba(255,255,255,0.32)" letterSpacing="0.16em">
         {t.topology.layers.edge.toUpperCase()}
       </text>
-      <text x="668" y="28" fontFamily="var(--font-mono)" fontSize="9" fill="rgba(255,255,255,0.32)" letterSpacing="0.16em">
+      <text x="760" y="22" fontFamily="var(--font-mono)" fontSize="9" fill="rgba(255,255,255,0.32)" letterSpacing="0.16em">
         {t.topology.layers.nodes.toUpperCase()}
       </text>
 
       {NODE_ORDER.map((id) => {
         const d = NODE_PATHS[id];
-        const isActive = activeActor === id || (activeActor === "edge" && id === "esp32");
+        const isActive = activeActor === id;
         return (
           <path
             key={id}
             d={d}
             fill="none"
-            stroke={
-              selected === id || isActive
-                ? strokeColor
-                : "rgba(255,255,255,0.13)"
-            }
+            stroke={selected === id || isActive ? strokeColor : "rgba(255,255,255,0.12)"}
             strokeWidth={selected === id || isActive ? 1.7 : 1.1}
             strokeDasharray={isActive ? "4 6" : undefined}
+            opacity={edgeDimmed ? 0.4 : 1}
             className={isActive ? "flow-dash" : undefined}
           />
         );
@@ -231,13 +231,36 @@ function DesktopTopology({
         d={WALLET_EDGE_PATH}
         fill="none"
         stroke={
-          selected === "wallet" || selected === "edge" || activeActor === "wallet"
+          !edgeDimmed && (selected === "wallet" || selected === "edge" || activeActor === "wallet")
             ? strokeColor
-            : "rgba(255,255,255,0.16)"
+            : "rgba(255,255,255,0.14)"
         }
-        strokeWidth={selected === "wallet" || selected === "edge" ? 1.7 : 1.2}
-        strokeDasharray={activeActor === "wallet" ? "4 6" : "2 7"}
-        className={activeActor === "wallet" ? "flow-dash" : undefined}
+        strokeWidth={!edgeDimmed && (selected === "wallet" || selected === "edge") ? 1.7 : 1.2}
+        strokeDasharray="2 7"
+        opacity={edgeDimmed ? 0.3 : 1}
+      />
+
+      <path
+        d={DIRECT_PATH}
+        fill="none"
+        stroke={directActive || selected === "esp32" || selected === "stm32" ? "#45e0a0" : "rgba(255,255,255,0.14)"}
+        strokeWidth={directActive ? 1.8 : 1.1}
+        strokeDasharray="4 5"
+        className={directActive ? "flow-dash" : undefined}
+      />
+      <text x="716" y="142" fontFamily="var(--font-mono)" fontSize="7.4" fill="rgba(69,224,160,0.65)" letterSpacing="0.08em">
+        {flowId === "d2d" ? t.topology.diagram.directNoRelay : t.topology.diagram.directPath}
+      </text>
+
+      <path
+        d={WALLET_TO_DEVICE}
+        fill="none"
+        stroke={
+          activeActor === "wallet" && flowId !== "relay" ? strokeColor : "rgba(255,255,255,0.08)"
+        }
+        strokeWidth={activeActor === "wallet" && flowId !== "relay" ? 1.5 : 1}
+        strokeDasharray="3 6"
+        opacity={flowId === "authorization" ? 0.9 : 0.55}
       />
 
       {playing ? (
@@ -277,14 +300,14 @@ function DesktopTopology({
           {t.topology.nodes.wallet.label}
         </text>
         <text x="110" y="201" fontFamily="var(--font-mono)" fontSize="7.8" fill="rgba(255,255,255,0.4)">
-          Ed25519 · Secure Enclave
+          {t.topology.diagram.walletSub}
         </text>
         <text x="110" y="226" fontFamily="var(--font-mono)" fontSize="8" fill="rgba(255,255,255,0.45)">
           {t.topology.nodes.wallet.facts[2]?.v}
         </text>
         <circle cx="46" cy="282" r="2.2" fill="#7ef0bd" />
         <text x="54" y="285" fontFamily="var(--font-mono)" fontSize="8" fill="rgba(126,240,189,0.8)">
-          ROOT OF AUTHORITY
+          {t.topology.diagram.walletRoot}
         </text>
       </g>
 
@@ -301,6 +324,7 @@ function DesktopTopology({
           }
         }}
         className="cursor-pointer outline-none [&:focus-visible>rect]:stroke-brand-300"
+        opacity={edgeDimmed ? 0.55 : 1}
       >
         <rect
           x="370"
@@ -311,6 +335,7 @@ function DesktopTopology({
           fill={selected === "edge" ? "#1b1a3f" : "#0b0d18"}
           stroke={selected === "edge" ? "#8f8cff" : "rgba(255,255,255,0.13)"}
           strokeWidth={selected === "edge" ? 1.7 : 1}
+          strokeDasharray="6 5"
         />
         <rect x="386" y="170" width="48" height="48" rx="12" fill="rgba(88,86,214,0.16)" stroke="rgba(125,122,255,0.3)" />
         <g transform="translate(398 182)" stroke="#c9c7ff" strokeWidth="1.4" fill="none">
@@ -323,26 +348,26 @@ function DesktopTopology({
           {t.topology.nodes.edge.label}
         </text>
         <text x="446" y="201" fontFamily="var(--font-mono)" fontSize="7.8" fill="rgba(255,255,255,0.4)">
-          relay · verify · queue
+          {t.topology.diagram.edgeSub}
         </text>
         <text x="386" y="240" fontFamily="var(--font-mono)" fontSize="8" fill="rgba(255,255,255,0.45)">
-          Noise_XX_25519 endpoint
+          {t.topology.diagram.edgeSees}
         </text>
         <text x="386" y="258" fontFamily="var(--font-mono)" fontSize="8" fill="rgba(255,255,255,0.45)">
-          CRL epoch 41 · 4 KiB cache
+          {t.topology.diagram.edgeNotAnchor}
         </text>
-        <circle cx="388" cy="282" r="2.2" fill="#7ef0bd" />
-        <text x="396" y="285" fontFamily="var(--font-mono)" fontSize="8" fill="rgba(126,240,189,0.8)">
-          VERIFIES OFFLINE
+        <circle cx="388" cy="282" r="2.2" fill={edgeDimmed ? "#f5c97a" : "#7ef0bd"} />
+        <text x="396" y="285" fontFamily="var(--font-mono)" fontSize="8" fill={edgeDimmed ? "rgba(245,201,122,0.8)" : "rgba(126,240,189,0.8)"}>
+          {edgeDimmed ? t.topology.diagram.edgeOffPath : t.topology.diagram.edgeBadge}
         </text>
       </g>
 
       {NODE_ORDER.map((id) => {
-        const pos = NODE_POSITIONS[id as Exclude<TopologyNodeId, "wallet" | "edge">];
+        const pos = NODE_POSITIONS[id];
         return (
           <NodeCard
             key={id}
-            id={id as Exclude<TopologyNodeId, "wallet" | "edge">}
+            id={id}
             x={pos.x}
             y={pos.y}
             selected={selected === id}
@@ -383,7 +408,7 @@ function MobileTopology({
             : isActive
               ? "border-brand-500/30 bg-brand-500/[0.07]"
               : "border-white/[0.09] bg-white/[0.025]"
-        }`}
+        } ${id === "edge" ? "border-dashed" : ""}`}
       >
         <span className="flex w-full items-center gap-2">
           <span className="grid h-6 w-6 place-items-center rounded-md border border-white/10 bg-white/[0.04] text-brand-200">
@@ -402,13 +427,13 @@ function MobileTopology({
       {card("wallet", true)}
       <div className="flex items-center justify-center gap-2 py-2 text-[8.5px] uppercase tracking-[0.14em] text-white/25">
         <span className="h-6 w-px bg-gradient-to-b from-brand-400/60 to-transparent" />
-        Ed25519 grant
+        {t.topology.diagram.mobileCredential}
         <span className="h-6 w-px bg-gradient-to-b from-transparent to-brand-400/60" />
       </div>
       {card("edge", true)}
       <div className="flex items-center justify-center gap-2 py-2 text-[8.5px] uppercase tracking-[0.14em] text-white/25">
         <span className="h-6 w-px bg-gradient-to-b from-brand-400/60 to-transparent" />
-        Noise_XX
+        {t.topology.diagram.mobileRelay}
         <span className="h-6 w-px bg-gradient-to-b from-transparent to-brand-400/60" />
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -421,7 +446,7 @@ function MobileTopology({
 export function Topology() {
   const { t } = useSite();
   const [selected, setSelected] = useState<TopologyNodeId>("esp32");
-  const [flowId, setFlowId] = useState<FlowId>("handshake");
+  const [flowId, setFlowId] = useState<FlowId>("d2d");
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
 
@@ -480,7 +505,7 @@ export function Topology() {
               <SegmentedControl
                 size="sm"
                 value={flowId}
-                onValueChange={(value) => selectFlow(value === "authorization" ? "authorization" : "handshake")}
+                onValueChange={(value) => selectFlow(value as FlowId)}
                 items={t.topology.flows.map((item) => ({ value: item.id, label: item.label }))}
               />
               <span className="hidden font-mono text-[10px] text-white/35 sm:inline">
@@ -493,7 +518,9 @@ export function Topology() {
                   }`}
                 >
                   {complete ? <Check size={12} /> : null}
-                  {complete ? t.topology.flowDone : `${t.topology.stepLabel} 0${step + 1} / 04`}
+                  {complete
+                    ? t.topology.flowDone
+                    : `${t.topology.stepLabel} 0${step + 1} / 0${flow.steps.length}`}
                 </span>
                 <Button
                   variant="glass"
@@ -541,7 +568,7 @@ export function Topology() {
                   <span className="mono-label !text-[9.5px]">{t.topology.selectedLabel}</span>
                   <span className="flex items-center gap-1.5 rounded-full border border-white/10 px-2 py-0.5 font-mono text-[8.5px] text-white/40">
                     <span className="h-1 w-1 rounded-full bg-signal-400" />
-                    LIVE
+                    {t.topology.diagram.live}
                   </span>
                 </div>
                 <div className="mt-3 flex items-start gap-3">
@@ -590,7 +617,7 @@ export function Topology() {
               </aside>
             </div>
 
-            <ol className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            <ol className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
               {flow.steps.map((item, index) => {
                 const isActive = index === step;
                 return (

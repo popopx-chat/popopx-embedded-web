@@ -4,6 +4,7 @@ export type SectionId =
   | "overview"
   | "capabilities"
   | "pecs"
+  | "trust"
   | "examples"
   | "quickstart"
   | "docs";
@@ -19,18 +20,16 @@ export type CodeLang =
   | "text"
   | "ini";
 
-export type ExampleId = "esp32" | "stm32" | "d2d" | "gateway";
-export type GuideId = "espidf" | "stm32cube" | "cmake";
+export type ExampleId = "esp32" | "stm32" | "nordic" | "rp2040" | "d2d";
+export type GuideId = "espidf" | "stm32" | "zephyr";
 export type TopologyNodeId =
   | "wallet"
   | "edge"
   | "esp32"
   | "stm32"
   | "nordic"
-  | "nxp"
-  | "riscv"
-  | "linux";
-export type FlowId = "handshake" | "authorization";
+  | "rp2040";
+export type FlowId = "d2d" | "relay" | "authorization";
 export type CapabilityIcon =
   | "fingerprint"
   | "lock"
@@ -126,6 +125,20 @@ export interface TopologyCopy {
   title: string;
   lead: string;
   diagramLabel: string;
+  diagram: {
+    walletSub: string;
+    walletRoot: string;
+    edgeSub: string;
+    edgeSees: string;
+    edgeNotAnchor: string;
+    edgeBadge: string;
+    edgeOffPath: string;
+    directNoRelay: string;
+    directPath: string;
+    mobileCredential: string;
+    mobileRelay: string;
+    live: string;
+  };
   layers: { identity: string; edge: string; nodes: string };
   legend: { identity: string; edge: string; node: string };
   hint: string;
@@ -195,7 +208,7 @@ export interface ComparisonCopy {
 }
 
 export interface TierCopy {
-  id: "lite" | "full";
+  id: "core" | "router";
   name: string;
   tagline: string;
   description: string;
@@ -219,7 +232,7 @@ export interface ChipEntryCopy {
   os: string;
   pecs: string;
   secure: string;
-  status: "reference" | "guide" | "planned";
+  status: "reference" | "planned";
 }
 
 export interface PecsCopy {
@@ -245,7 +258,7 @@ export interface PecsCopy {
     status: string;
   };
   chips: ChipEntryCopy[];
-  statusLabels: { reference: string; guide: string; planned: string };
+  statusLabels: { reference: string; planned: string };
   certificationTitle: string;
   certificationLead: string;
   certificationSteps: { title: string; description: string }[];
@@ -270,22 +283,26 @@ export interface ExampleItemCopy {
 export interface ConfiguratorCopy {
   title: string;
   lead: string;
-  toggles: {
-    d2d: { label: string; hint: string };
-    crl: { label: string; hint: string };
-    persist: { label: string; hint: string };
-    metrics: { label: string; hint: string };
-  };
-  packetSize: { label: string; hint: string };
-  queueDepth: { label: string; hint: string };
-  link: { label: string; hint: string };
-  flash: string;
-  ram: string;
-  envelopeLite: string;
-  envelopeFull: string;
-  fitsLite: string;
-  needsFull: string;
-  exceedsFull: string;
+  knobsLabel: string;
+  frameSize: { label: string; hint: string };
+  rxQueue: { label: string; hint: string };
+  routes: { label: string; hint: string };
+  links: { label: string; hint: string };
+  ttl: { label: string; hint: string };
+  handshake: { label: string; hint: string };
+  payloadLabel: string;
+  encryptedLabel: string;
+  staticRamLabel: string;
+  highLevelLabel: string;
+  sessionRam: string;
+  crlRam: string;
+  credentialRam: string;
+  routerFixed: string;
+  identityLabel: string;
+  scratchLabel: string;
+  statusFits: string;
+  statusTight: string;
+  statusOver: string;
   reset: string;
   headerTitle: string;
   note: string;
@@ -330,7 +347,7 @@ export interface ProvisioningCopy {
   sign: string;
   verify: string;
   tamper: string;
-  revoke: string;
+  expire: string;
   reset: string;
   working: string;
   terminalTitle: string;
@@ -341,15 +358,15 @@ export interface ProvisioningCopy {
   tokenTitle: string;
   tokenWaiting: string;
   checksTitle: string;
-  checks: { signature: string; binding: string; possession: string; crl: string };
-  checkState: { pending: string; pass: string; fail: string; revoked: string };
+  checks: { signature: string; subject: string; possession: string; window: string };
+  checkState: { pending: string; pass: string; fail: string; expired: string };
   status: {
     idle: string;
     generated: string;
     authorized: string;
     verified: string;
     tampered: string;
-    revoked: string;
+    expired: string;
     unsupported: string;
   };
   statusNote: string;
@@ -453,6 +470,45 @@ export interface CommonCopy {
   comingSoon: string;
 }
 
+export interface TrustCopy {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  license: {
+    title: string;
+    tag: string;
+    body: string;
+    points: string[];
+    cta: string;
+    href: string;
+  };
+  storage: {
+    title: string;
+    tag: string;
+    body: string;
+    points: string[];
+    codeTitle: string;
+    code: string;
+  };
+  revocation: {
+    title: string;
+    tag: string;
+    body: string;
+    points: string[];
+    layout: { field: string; bytes: string; note: string }[];
+    note: string;
+  };
+  benchmarks: {
+    title: string;
+    tag: string;
+    body: string;
+    columns: string[];
+    rows: { platform: string; cpu: string; build: string; handshake: string; aead: string; code: string; ram: string }[];
+    note: string;
+  };
+  footnote: string;
+}
+
 export interface SiteContent {
   meta: {
     title: string;
@@ -464,6 +520,7 @@ export interface SiteContent {
   capabilities: CapabilitiesCopy;
   comparison: ComparisonCopy;
   pecs: PecsCopy;
+  trust: TrustCopy;
   examples: ExamplesCopy;
   quickstart: QuickstartCopy;
   docs: DocsCopy;

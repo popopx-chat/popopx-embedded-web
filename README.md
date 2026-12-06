@@ -14,12 +14,12 @@ Official portal and developer documentation for **POPOPX Embedded**, the cross-p
 
 A bilingual (English / 简体中文) product portal and documentation center covering:
 
-- **Three-layer trust model** — phone identity wallet → POPOPX Edge verifier → device nodes, with an interactive topology that plays the `Noise_XX_25519 + ChaCha20-Poly1305` handshake and the `POPOPX_AUTHORIZATION` signed-grant flow.
-- **Capabilities & comparison** — Ed25519 identity, end-to-end encryption with replay protection, phone-local signing with CRL, direct device-to-device links (Wi-Fi / BLE / UART / CAN), offline queueing, zero cloud; objective matrix against ESP-MQTT, AWS IoT Core, ThingsBoard and Zephyr.
-- **PECS v1.0** — the `PECS-Lite` / `PECS-Full` profiles, layered architecture (C API → C11 core → OS adapters → silicon families), envelope budgets and chip support table.
-- **Hardware examples** — ESP32-S3 thermostat, STM32H5 motor controller, ESP32 ↔ STM32 offline D2D link, ARM64 edge gateway, plus an interactive resource-budget macro previewer.
-- **Quickstart & provisioning demo** — the four-call C API, ESP-IDF / STM32Cube / CMake integration guides, and a **real in-browser Ed25519 demo**: device and owner keypairs are generated with Web Crypto, the authorization grant is canonically serialized, signed, verified against four checks, tampered with, and revoked through a signed CRL. Keys never leave the tab.
-- **Documentation center** — five chapters: architecture whitepaper, PECS conformance specification, C / Rust API reference, cryptography & secure-storage guide, troubleshooting & benchmarks.
+- **Three roles, not three tiers** — owner identity wallet → **optional** local Edge relay → device nodes, with an interactive topology for Direct D2D, relay forwarding and phone-signed authorization. The Edge is never a trust anchor.
+- **Capabilities & comparison** — Ed25519 identity, `Noise_XX_25519_ChaChaPoly_SHA256` sessions, PC credentials, signed CRLs, 34-byte D2D frames and a 64-frame replay window; direct device-to-device links (Wi-Fi / BLE / UART / CAN), bounded 8 KiB RX ring, no cloud requirement.
+- **PECS v1.1** — Core vs Core+Router build shapes, the frozen 34-byte frame, 32/80/48-byte Noise messages, 97-byte identity bind, PC credential, PR revocation list, pairing offer, layered architecture and a silicon status matrix.
+- **Hardware examples** — in-tree, CI-built firmware for ESP32-S3 (ESP-IDF), STM32F407/H563 (CMSIS), nRF52840 (Zephyr) and RP2040 (Pico SDK), plus a Direct D2D seal/open example and an interactive PECS budget generator.
+- **Quickstart & provisioning demo** — the five-step `popopx.h` flow (init, pair, connect, publish, poll), ESP-IDF / STM32 / Zephyr build guides, and a **real in-browser Ed25519 demo**: a 0xB8 pairing offer and a binary PC credential are signed with Web Crypto, verified against issuer, subject, possession and validity-window checks, then tampered or expired on demand. Keys never leave the tab.
+- **Documentation center** — five chapters: architecture whitepaper, PECS v1.1 wire format, C API and integration, security model and storage, benchmarks and platform notes.
 
 ### Stack
 
@@ -99,13 +99,13 @@ The site is a fully static SPA. Build output is `dist/`. Deep links use hashes (
 
 ### Engineering notes
 
-- **Nothing is mocked in the provisioning demo.** Ed25519 keygen, raw public-key export, SHA-256 device-ID derivation (Crockford base32), canonical (sorted-key) JSON, signature verification, possession challenge and signed CRL are all computed with Web Crypto in the browser. Browsers without Ed25519 support get an explicit "unsupported" state.
-- Technical claims on the site are intentionally scoped: silicon support is labelled `reference`, `guide` or `planned`, and Zephyr is presented as complementary rather than replaced.
+- **Nothing is mocked in the provisioning demo.** Ed25519 keygen, the 121-byte 0xB8 offer, the binary PC credential (97-byte header + label + signature), ownership, possession and validity-window checks, tampering and expiry are computed with Web Crypto in the browser. Browsers without Ed25519 support get an explicit "unsupported" state.
+- Technical claims on the site are intentionally scoped: board targets are labelled `reference` (in-tree, CI-built) or `planned`, and Zephyr is presented as complementary rather than replaced.
 - Accessibility: keyboard-operable topology nodes, skip link, focus-visible rings, ARIA tab/panel wiring, `prefers-reduced-motion` fallbacks, semantic tables and labels on all controls.
 
 ### License
 
-The site source in this repository is licensed **AGPL-3.0-only** (see [`LICENSE`](./LICENSE)). `glisse` is MIT-licensed; Vite, React, Tailwind CSS and `qrcode` retain their own licenses.
+The **POPOPX Embedded SDK** is licensed **MIT** (see the [SDK repository](https://github.com/popopx-chat/popopx-embedded)). The **website source in this repository** is licensed **AGPL-3.0-only** (see [`LICENSE`](./LICENSE)); the two licenses are independent. `glisse` is MIT-licensed; Vite, React, Tailwind CSS and `qrcode` retain their own licenses.
 
 ---
 
@@ -115,12 +115,12 @@ The site source in this repository is licensed **AGPL-3.0-only** (see [`LICENSE`
 
 **POPOPX Embedded** 的官方门户与开发者文档站，中英双语，覆盖：
 
-- **三层信任模型** — 手机身份钱包 → POPOPX Edge 验证层 → 设备节点；可交互拓扑可播放 `Noise_XX_25519 + ChaCha20-Poly1305` 握手与 `POPOPX_AUTHORIZATION` 本地签名授权流程。
-- **核心优势与对比矩阵** — Ed25519 身份、端到端加密与防重放、手机本地签名 + CRL、Wi-Fi / BLE / UART / CAN 设备直连、离线队列与恢复、零云端；并与 ESP-MQTT、AWS IoT Core、ThingsBoard、Zephyr 做客观技术维度对比。
-- **PECS v1.0** — `PECS-Lite` / `PECS-Full` 规格、统一 C API → 纯 C11 核心 → OS 适配层 → 芯片家族的分层架构、资源包络与芯片支持表。
-- **实战硬件样例** — ESP32-S3 温控传感器、STM32H5 电机控制器、ESP32 ↔ STM32 断网 D2D 联动、ARM64 边缘网关，附交互式资源裁剪宏预览器。
-- **快速接入与配对授权演示** — 4 步 C API、ESP-IDF / STM32Cube / CMake 集成指南，以及**真实运行的浏览器内 Ed25519 演示**：Web Crypto 生成设备与所有者密钥对，对授权凭证做规范化序列化、签名与四项校验，支持篡改演示与签名 CRL 吊销。私钥始终只存在于当前标签页。
-- **文档中心** — 五章：架构白皮书、PECS v1.0 兼容认证规范、C / Rust API 参考、加密与安全存储指南、常见错误排查与资源基准。
+- **三种角色，而非三个层级** — 所有者身份钱包 → **可选**本地 Edge 中继 → 设备节点；交互式拓扑覆盖 Direct D2D、中继转发与手机签名授权。Edge 永远不是信任锚。
+- **核心优势与对比矩阵** — Ed25519 身份、`Noise_XX_25519_ChaChaPoly_SHA256` 会话、PC 凭证、签名 CRL、34 字节 D2D 帧与 64 帧重放窗口；Wi-Fi / BLE / UART / CAN 设备直连、8 KiB 有界接收环、不依赖云端。
+- **PECS v1.1** — Core 与 Core+Router 两种构建形态、冻结的 34 字节帧、32/80/48 字节 Noise 消息、97 字节身份 bind、PC 凭证、PR 撤销列表、配对 offer、分层架构与芯片状态矩阵。
+- **实战硬件样例** — 仓库内、由 CI 构建的 ESP32-S3（ESP-IDF）、STM32F407/H563（CMSIS）、nRF52840（Zephyr）与 RP2040（Pico SDK）固件示例，附 Direct D2D 密封/解封示例与交互式 PECS 预算生成器。
+- **快速接入与配对授权演示** — `popopx.h` 五步流程（init、pair、connect、publish、poll）、ESP-IDF / STM32 / Zephyr 构建指南，以及**真实运行的浏览器内 Ed25519 演示**：Web Crypto 签名 0xB8 配对 offer 与二进制 PC 凭证，执行签发者、subject、持有性与有效期四项校验，并可现场篡改或过期。私钥始终只存在于当前标签页。
+- **文档中心** — 五章：架构白皮书、PECS v1.1 线格式、C API 与集成、安全模型与存储、基准与平台说明。
 
 ### 技术栈
 
@@ -162,7 +162,7 @@ public/           # favicon、og.png、robots.txt、sitemap.xml、CNAME、_redir
 
 ### 工程与合规
 
-- 配对授权演示**没有任何模拟数据**：密钥生成、公钥导出、SHA-256 设备 ID（Crockford base32）、排序键规范化 JSON、签名验证、持有性挑战与 CRL 签名全部由 Web Crypto 在浏览器内完成；不支持 Ed25519 的浏览器会显示明确的不可用状态。
-- 芯片支持状态标注为 `reference` / `guide` / `planned`；Zephyr 定位为互补而非替代，不虚构认证结论。
+- 配对授权演示**没有任何模拟数据**：密钥生成、121 字节 0xB8 offer、二进制 PC 凭证（97 字节头 + label + 签名）、所有者/subject/持有性/有效期校验、篡改与过期全部由 Web Crypto 在浏览器内完成；不支持 Ed25519 的浏览器会显示明确的不可用状态。
+- 芯片支持状态标注为 `reference`（仓库内、CI 构建）或 `planned`；Zephyr 定位为互补而非替代，不虚构认证结论。
 - 无障碍：拓扑节点可键盘操作、跳过导航链接、焦点环、ARIA tab/panel、`prefers-reduced-motion` 降级、语义化表格与控件标签。
-- 本仓库站点源码采用 **AGPL-3.0-only**（见 [`LICENSE`](./LICENSE)）；`glisse` 为 MIT，Vite / React / Tailwind CSS / `qrcode` 各自遵循其许可证。
+- **POPOPX Embedded SDK** 采用 **MIT** 许可证（见 [SDK 仓库](https://github.com/popopx-chat/popopx-embedded)）；**本仓库站点源码**采用 **AGPL-3.0-only**（见 [`LICENSE`](./LICENSE)），两者互相独立。`glisse` 为 MIT，Vite / React / Tailwind CSS / `qrcode` 各自遵循其许可证。

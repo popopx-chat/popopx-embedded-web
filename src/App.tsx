@@ -6,6 +6,7 @@ import { Hero } from "./components/Hero";
 import { Topology } from "./components/Topology";
 import { Capabilities, Comparison } from "./components/Comparison";
 import { Pecs } from "./components/Pecs";
+import { Trust } from "./components/Trust";
 import { Examples } from "./components/Examples";
 import { Quickstart } from "./components/Quickstart";
 import { Docs } from "./components/Docs";
@@ -64,6 +65,7 @@ export function App() {
         <Capabilities />
         <Comparison />
         <Pecs />
+        <Trust />
         <Examples />
         <Quickstart />
         <Docs />

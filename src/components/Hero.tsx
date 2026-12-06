@@ -105,7 +105,7 @@ export function Hero() {
                 {t.hero.secondaryCta}
               </Button>
               <a
-                href="https://github.com/popopx-chat/popopx-embedded-web"
+                href="https://github.com/popopx-chat/popopx-embedded"
                 target="_blank"
                 rel="noreferrer noopener"
                 className="focus-ring ml-1 inline-flex items-center gap-2 rounded-full px-2 py-2 text-[13px] text-white/55 transition hover:text-white"
@@ -217,26 +217,26 @@ export function Hero() {
 
             <div className="pointer-events-none absolute -left-4 -top-12 hidden rounded-xl border border-white/10 bg-[#0a0b15]/90 px-3 py-2 shadow-xl backdrop-blur-xl lg:block">
               <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-white/35">
-                Noise_XX · 1.5 RTT
+                Noise XX · 3 messages
               </div>
               <div className="mt-1 flex items-center gap-1.5">
                 <span className="h-1 w-1 rounded-full bg-brand-400" />
                 <span className="h-1 w-1 rounded-full bg-brand-400" />
                 <span className="h-1 w-1 rounded-full bg-signal-400" />
                 <span className="ml-1 font-mono text-[9.5px] text-white/55">
-                  {zh ? "3 次飞行" : "3 flights"}
+                  {zh ? "1.5 RTT · 发起方" : "1.5 RTT · initiator"}
                 </span>
               </div>
             </div>
 
             <div className="pointer-events-none absolute -bottom-12 -right-4 hidden rounded-xl border border-white/10 bg-[#0a0b15]/90 px-3 py-2 shadow-xl backdrop-blur-xl lg:block">
               <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-white/35">
-                {zh ? "本地队列" : "Local queue"}
+                {zh ? "接收环形缓冲" : "RX ring"}
               </div>
               <div className="mt-1 flex items-center gap-1.5">
                 <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-signal-400" />
                 <span className="font-mono text-[9.5px] text-white/55">
-                  {zh ? "24 帧待发" : "24 frames held"}
+                  {zh ? "8 KiB · 约 8 个满帧" : "8 KiB · ≈ 8 full frames"}
                 </span>
               </div>
             </div>

@@ -128,9 +128,7 @@ export function Quickstart() {
               <SegmentedControl
                 size="sm"
                 value={guideId}
-                onValueChange={(value) =>
-                  chooseGuide(value === "stm32cube" ? "stm32cube" : value === "cmake" ? "cmake" : "espidf")
-                }
+                onValueChange={(value) => chooseGuide(value as GuideId)}
                 items={q.guides.map((item) => ({ value: item.id, label: item.label }))}
               />
             </div>
