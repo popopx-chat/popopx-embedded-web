@@ -8,7 +8,7 @@ export const siteZh: SiteWithoutChapters = {
   meta: {
     title: "POPOPX Embedded — PECS v1.2 嵌入式身份与设备直连安全网络 SDK",
     description:
-      "MIT 许可的 C11 嵌入式身份与安全网络 SDK：每台设备持有 Ed25519 身份，Noise_XX_25519_ChaChaPoly_SHA256 会话，34 字节 D2D 帧头，手机签发凭据与 CRL，无需云服务。",
+      "MIT 许可的 C11 SDK，让 ESP32、STM32、nRF52 与 RP2040 板子成为 POPOPX 加密网络中的独立节点：在 POPOPX Chat 里与设备聊天、远程控制、接收加密告警，并支持设备间直连联动——无需自建云后台。",
   },
   nav: {
     brand: "POPOPX",
@@ -71,13 +71,13 @@ export const siteZh: SiteWithoutChapters = {
   },
   hero: {
     badge: "PECS v1.2 · MIT 许可 · 永久免费",
-    titleLine1: "嵌入式身份。",
-    titleLine2: "设备直连",
-    titleAccent: "安全网络。",
+    titleLine1: "让每一台硬件，",
+    titleLine2: "都成为 POPOPX 加密网络里的",
+    titleAccent: "独立节点。",
     tagline:
-      "跨平台嵌入式身份与安全网络 SDK —— 免费、本地优先、零云依赖、用户自主。",
+      "无需自建云后台：直接用 POPOPX Chat 手机 / 电脑端收发加密消息、远程控制设备、接收实时告警，还支持设备之间直连联动。",
     description:
-      "面向 MCU 与边缘 Linux 的 C11 SDK。每台设备持有自己的 Ed25519 身份，建立 Noise_XX_25519_ChaChaPoly_SHA256 会话，并通过 BLE、UART、CAN 或 IP 交换 34 字节 PECS 帧。手机负责签发授权；本地 Edge 只是可选中继。",
+      "把同一个 C11 SDK 烧进 ESP32、STM32、nRF52、RP2040 或 Linux 设备，板子就拥有自己的 Ed25519 身份。扫一次二维码与手机配对后，它就能通过 BLE、UART、CAN 或 IP 与你的 POPOPX Chat 或其他设备交换加密消息——没有云账号，也没有月费。",
     primaryCta: "10 分钟开始",
     secondaryCta: "阅读 PECS 标准",
     tertiaryCta: "GitHub 加星",
@@ -122,7 +122,118 @@ export const siteZh: SiteWithoutChapters = {
       governed: "授权依据",
       governedValue: "PC 凭据 · cap MESSAGE",
     },
-    scrollHint: "向下查看网络拓扑",
+    scrollHint: "看看硬件是如何通信的",
+  },
+  how: {
+    eyebrow: "硬件如何通信",
+    title: "你的硬件通过 POPOPX 通信的三种方式",
+    lead: "板子只需配对一次，之后怎么找到它由你决定：局域网内直连、跨公网走 POPOPX 加密消息网络，或者设备与设备之间直接对话——中间不需要手机，也不需要服务器。",
+    diagramLabel:
+      "三种消息路径动画图：局域网 / BLE 直连、经 POPOPX 加密网络中继，以及设备与设备直连",
+    diagram: {
+      caption: "三条消息路径 · 同一套 SDK",
+      chat: "POPOPX Chat",
+      chatSub: "iPhone · Android · Mac · 桌面端",
+      device: "你的设备",
+      deviceSub: "ESP32 · STM32 · nRF52 · RP2040",
+      relay: "POPOPX 中继",
+      relaySub: "只转发密文",
+      sensor: "ESP32 传感器",
+      sensorSub: "温控 · 门磁 · 水浸",
+      controller: "STM32 执行器",
+      controllerSub: "继电器 · 阀门 · 电机",
+      directLabel: "Wi-Fi 局域网 · BLE · UART · CAN",
+      directNote: "同一局域网或蓝牙范围内——完全不需要互联网",
+      relayLabel: "端到端加密队列",
+      relayNote: "人在外地也能控制；中继永远看不到明文",
+      d2dLabel: "D2D · 设备直连",
+      d2dNote: "不经手机中转 · 不经云端服务器",
+    },
+    modes: [
+      {
+        id: "lan",
+        index: "01",
+        code: "Wi-Fi 局域网 · BLE · UART · CAN",
+        title: "近场与局域网直连",
+        summary:
+          "手机与设备在同一 Wi-Fi 网络或蓝牙范围内，直接点对点通信——完全不依赖互联网。",
+        bullets: [
+          "手机与板子之间建立点对点会话；现场外网断了，控制照常。",
+          "BLE 负责配对与短距离，UART / CAN 用于台架，Wi-Fi 局域网覆盖整个空间。",
+        ],
+        tag: "断外网照常控制",
+      },
+      {
+        id: "relay",
+        index: "02",
+        code: "POPOPX 加密消息网络",
+        title: "跨公网，就像给好友发加密消息",
+        summary:
+          "设备连网后，无论你在外地还是在家，POPOPX Chat 都能直接找到它——就像给好友发消息，走的是端到端加密队列。",
+        bullets: [
+          "控制指令与传感器数据都以加密 PECS 帧传输；中继只看到密文和路由元数据。",
+          "在外地、走蜂窝网络、隔着 NAT 都能用——设备主动外联，无需端口映射。",
+        ],
+        tag: "中继零隐私泄露",
+      },
+      {
+        id: "d2d",
+        index: "03",
+        code: "D2D · 设备与设备直连",
+        title: "设备之间直接对话",
+        summary:
+          "传感器可以直接指挥执行器，路径里没有手机也没有云：ESP32 温控把加密指令直接发给 STM32 控制器。",
+        bullets: [
+          "本地自动化自主运行：手机不在身边、外网断开也不瘫痪。",
+          "多台板子之间支持多跳转发；每个中继转发的都是它读不懂的密文。",
+        ],
+        tag: "无需手机，无需服务器",
+      },
+    ],
+    footnote:
+      "三种路径跑的是同一套端到端加密 PECS 帧。链路只决定字节怎么走，从不决定谁被信任。",
+  },
+  usecases: {
+    eyebrow: "开箱即用的真实场景",
+    title: "同一个 SDK，四种马上能做出来的产品",
+    lead: "四种场景共用同一套配对流程。先上一块板子，需要时再加——全程不需要云账号。",
+    cards: [
+      {
+        id: "chat-control",
+        number: "01",
+        icon: "chat",
+        title: "聊天式远程控制",
+        body: "在 iPhone / Android / Mac / 桌面端的 POPOPX Chat 里，就像和朋友发消息一样：一键开关、调节参数、查询最新读数。",
+        example: "「开灯」→ 板子回复「灯已开启 · 21.4 °C」",
+      },
+      {
+        id: "alerts",
+        number: "02",
+        icon: "alert",
+        title: "端到端加密主动告警",
+        body: "门锁异常、漏水、温度超标或工业设备故障时，硬件主动把加密告警卡片推到你的 POPOPX Chat——没有任何监控云先看到它。",
+        example: "「告警 · 水浸传感器 · 地下室」在水管渗漏几秒后送达",
+      },
+      {
+        id: "automation",
+        number: "03",
+        icon: "network",
+        title: "零云端多设备自动化网络",
+        body: "多台硬件在本地自组加密网络，规则跑在设备自己身上。外网断开，整个系统照常运转。",
+        example: "ESP32 温控 → STM32 执行器，手机只负责围观",
+      },
+      {
+        id: "ota",
+        number: "04",
+        icon: "ota",
+        title: "签名安全远程升级（Signed OTA）",
+        body: "通过加密通道下发新固件；板子只烧写由你的发布者密钥签名、且版本不倒退的镜像，篡改或截断一律拒绝。",
+        example: "「PXFW v1.4.2 · 签名已验证 · 槽位 A → B」",
+      },
+    ],
+    cta: "10 分钟开始",
+    footnote:
+      "每个场景都用同一个 Ed25519 身份、同一张 PC 凭据和同样的 34 字节帧；手机端是 POPOPX Chat，中继可有可无。",
   },
   topology: {
     eyebrow: "三层结构，两条路径",

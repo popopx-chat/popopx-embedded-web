@@ -2,6 +2,8 @@ export type Locale = "en" | "zh";
 
 export type SectionId =
   | "overview"
+  | "how"
+  | "usecases"
   | "value"
   | "capabilities"
   | "pecs"
@@ -105,6 +107,66 @@ export interface TopologyNodeCopy {
   short: string;
   detail: string;
   facts: { k: string; v: string }[];
+}
+
+export type ModeId = "lan" | "relay" | "d2d";
+
+export interface ModeCopy {
+  id: ModeId;
+  index: string;
+  code: string;
+  title: string;
+  summary: string;
+  bullets: string[];
+  tag: string;
+}
+
+export interface HowCopy {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  diagramLabel: string;
+  diagram: {
+    caption: string;
+    chat: string;
+    chatSub: string;
+    device: string;
+    deviceSub: string;
+    relay: string;
+    relaySub: string;
+    sensor: string;
+    sensorSub: string;
+    controller: string;
+    controllerSub: string;
+    directLabel: string;
+    directNote: string;
+    relayLabel: string;
+    relayNote: string;
+    d2dLabel: string;
+    d2dNote: string;
+  };
+  modes: ModeCopy[];
+  footnote: string;
+}
+
+export type UseCaseIcon = "chat" | "alert" | "network" | "ota";
+
+export interface UseCaseCopy {
+  id: string;
+  number: string;
+  icon: UseCaseIcon;
+  title: string;
+  body: string;
+  example: string;
+}
+
+export interface UseCasesCopy {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  cards: UseCaseCopy[];
+  cta: string;
+  footnote: string;
 }
 
 export interface FlowStepCopy {
@@ -607,6 +669,8 @@ export interface SiteContent {
   };
   nav: NavCopy;
   hero: HeroCopy;
+  how: HowCopy;
+  usecases: UseCasesCopy;
   topology: TopologyCopy;
   value: ValueCopy;
   capabilities: CapabilitiesCopy;

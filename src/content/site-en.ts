@@ -8,7 +8,7 @@ export const siteEn: SiteWithoutChapters = {
   meta: {
     title: "POPOPX Embedded — PECS v1.2 identity & direct D2D networking SDK",
     description:
-      "MIT-licensed C11 SDK for embedded identity and secure networking. Ed25519 per device, Noise_XX_25519_ChaChaPoly_SHA256, a 34-byte D2D frame, phone-signed credentials and signed CRLs. No cloud required.",
+      "MIT-licensed C11 SDK that turns ESP32, STM32, nRF52 and RP2040 boards into independent nodes of the POPOPX encrypted network: chat with devices, control them remotely, receive encrypted alerts and link devices directly — no cloud backend required.",
   },
   nav: {
     brand: "POPOPX",
@@ -71,13 +71,13 @@ export const siteEn: SiteWithoutChapters = {
   },
   hero: {
     badge: "PECS v1.2 · MIT licensed · Free forever",
-    titleLine1: "Embedded identity.",
-    titleLine2: "Direct device",
-    titleAccent: "secure networking.",
+    titleLine1: "Make every device",
+    titleLine2: "an independent node in the",
+    titleAccent: "POPOPX encrypted network.",
     tagline:
-      "Cross-Platform Embedded Identity & Secure Networking SDK — Free. Local-First. Zero Cloud. User-Owned.",
+      "No cloud backend to build. From POPOPX Chat on your phone or computer: send end-to-end encrypted messages, control devices remotely, receive live alerts — and let devices talk to each other directly.",
     description:
-      "A C11 SDK for MCUs and edge Linux. Every device holds its own Ed25519 identity, opens a Noise_XX_25519_ChaChaPoly_SHA256 session, and exchanges 34-byte PECS frames over BLE, UART, CAN or IP. The phone signs authorization; a local Edge is optional, never required.",
+      "Flash one C11 SDK onto an ESP32, STM32, nRF52, RP2040 or Linux device. The board gets its own Ed25519 identity, pairs with your phone by QR once, then exchanges encrypted messages with POPOPX Chat or other boards over BLE, UART, CAN or IP — no cloud account, no monthly fee.",
     primaryCta: "Start in 10 minutes",
     secondaryCta: "Read the PECS standard",
     tertiaryCta: "Star on GitHub",
@@ -122,7 +122,118 @@ export const siteEn: SiteWithoutChapters = {
       governed: "GOVERNED BY",
       governedValue: "PC credential · cap MESSAGE",
     },
-    scrollHint: "Scroll to explore the topology",
+    scrollHint: "See how hardware communicates",
+  },
+  how: {
+    eyebrow: "HOW HARDWARE COMMUNICATES",
+    title: "Three ways your hardware talks over POPOPX",
+    lead: "Pair the board once, then reach it however you like: on the local network, across the internet through the POPOPX encrypted message network, or device-to-device with no phone and no server in the middle.",
+    diagramLabel:
+      "Animated diagram of the three message paths: direct LAN and BLE, relayed across the POPOPX encrypted network, and direct device-to-device",
+    diagram: {
+      caption: "THREE MESSAGE PATHS · ONE SDK",
+      chat: "POPOPX Chat",
+      chatSub: "iPhone · Android · Mac · Desktop",
+      device: "Your device",
+      deviceSub: "ESP32 · STM32 · nRF52 · RP2040",
+      relay: "POPOPX relay",
+      relaySub: "forwards ciphertext only",
+      sensor: "ESP32 sensor",
+      sensorSub: "thermostat · door · water",
+      controller: "STM32 actuator",
+      controllerSub: "relay · valve · motor",
+      directLabel: "Wi-Fi LAN · BLE · UART · CAN",
+      directNote: "same network or in range — no internet required",
+      relayLabel: "end-to-end encrypted queue",
+      relayNote: "works from anywhere; the relay never sees plaintext",
+      d2dLabel: "D2D · direct",
+      d2dNote: "no phone relay · no cloud server",
+    },
+    modes: [
+      {
+        id: "lan",
+        index: "01",
+        code: "Wi-Fi LAN · BLE · UART · CAN",
+        title: "Near-field & LAN direct",
+        summary:
+          "Phone and device on the same Wi-Fi network or within Bluetooth range talk straight to each other — no internet required.",
+        bullets: [
+          "Point-to-point session between the phone and the board; if the site's uplink is down, control still works.",
+          "BLE for pairing and short range, UART or CAN on the bench, Wi-Fi LAN for the rest of the house.",
+        ],
+        tag: "No internet needed",
+      },
+      {
+        id: "relay",
+        index: "02",
+        code: "POPOPX encrypted message network",
+        title: "Across the internet, like a chat message",
+        summary:
+          "Once the device is online, POPOPX Chat reaches it from anywhere — the way you message a friend, over an end-to-end encrypted queue.",
+        bullets: [
+          "Commands and sensor readings travel as encrypted PECS frames; relays only see ciphertext and routing metadata.",
+          "Works from another city or on cellular, even behind NAT — the device dials out, no port forwarding.",
+        ],
+        tag: "Zero-knowledge relay",
+      },
+      {
+        id: "d2d",
+        index: "03",
+        code: "D2D · direct device-to-device",
+        title: "Devices talk to each other directly",
+        summary:
+          "A sensor can command an actuator with no phone and no cloud in the loop: the ESP32 thermostat sends an encrypted instruction straight to the STM32 controller.",
+        bullets: [
+          "Autonomous local automation keeps running when the phone is away and the internet is down.",
+          "Multi-hop forwarding between boards; every relay forwards ciphertext it cannot read.",
+        ],
+        tag: "No phone, no server",
+      },
+    ],
+    footnote:
+      "All three paths carry the same end-to-end encrypted PECS frames. The link only decides how bytes travel — never who is trusted.",
+  },
+  usecases: {
+    eyebrow: "WHAT YOU CAN BUILD",
+    title: "Four things you can ship with the same SDK",
+    lead: "One pairing flow powers all four. Start with one board and add more when you need them — none of it needs a cloud account.",
+    cards: [
+      {
+        id: "chat-control",
+        number: "01",
+        icon: "chat",
+        title: "Chat-style remote control",
+        body: "In POPOPX Chat on iPhone, Android, Mac or Desktop, send a message the way you would to a friend: flip a switch, set the target temperature, ask for the latest reading.",
+        example: "\"lamp on\" → the board replies \"lamp is on · 21.4 °C\"",
+      },
+      {
+        id: "alerts",
+        number: "02",
+        icon: "alert",
+        title: "End-to-end encrypted alerts",
+        body: "When a lock opens unexpectedly, a pipe leaks, the temperature spikes or a machine faults, the device pushes an encrypted alert card straight to your chat — no monitoring cloud sees it first.",
+        example: "\"ALERT · water sensor · basement\" arrives seconds after the leak",
+      },
+      {
+        id: "automation",
+        number: "03",
+        icon: "network",
+        title: "Zero-cloud multi-device automation",
+        body: "Several boards form their own local encrypted network and run rules on the devices themselves. When the internet drops, the house keeps running.",
+        example: "ESP32 thermostat → STM32 actuator, with the phone only watching",
+      },
+      {
+        id: "ota",
+        number: "04",
+        icon: "ota",
+        title: "Signed OTA updates",
+        body: "Deliver new firmware through the encrypted channel; the board flashes only images signed by your publisher key and refuses anything tampered, truncated or older.",
+        example: "\"PXFW v1.4.2 · signature verified · slot A → B\"",
+      },
+    ],
+    cta: "Start in 10 minutes",
+    footnote:
+      "Every scenario uses the same Ed25519 identity, the same PC credential and the same 34-byte frames; the phone app is POPOPX Chat and the relay is optional.",
   },
   topology: {
     eyebrow: "THREE LAYERS, TWO PATHS",

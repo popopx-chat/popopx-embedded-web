@@ -14,6 +14,8 @@ import {
 
 const SECTION_IDS: SectionId[] = [
   "overview",
+  "how",
+  "usecases",
   "value",
   "capabilities",
   "pecs",

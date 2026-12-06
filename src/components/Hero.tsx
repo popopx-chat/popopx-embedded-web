@@ -247,7 +247,7 @@ export function Hero() {
       <div className="relative mx-auto mt-16 flex max-w-[1280px] justify-center px-4 sm:px-6 lg:px-8">
         <button
           type="button"
-          onClick={() => scrollToSection("topology")}
+          onClick={() => scrollToSection("how")}
           className="focus-ring group inline-flex flex-col items-center gap-1.5 rounded-full px-4 py-2 text-[10.5px] uppercase tracking-[0.18em] text-white/30 transition hover:text-white/60"
         >
           {t.hero.scrollHint}
