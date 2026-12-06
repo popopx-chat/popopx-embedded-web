@@ -378,7 +378,7 @@ if (rc == POPOPX_OK) {
         type: "table",
         head: ["Header", "Purpose"],
         rows: [
-          ["`popopx/popopx.h`", "High-level context, config, connect, publish, subscribe, poll"],
+          ["`popopx/popopx.h`", "High-level context, config, authorization gate, connect, publish, subscribe, poll, stats"],
           ["`popopx/pecs.h`", "Umbrella for the low-level PECS modules"],
           ["`popopx/pecs_d2d.h`", "34-byte frame codec and multi-hop router"],
           ["`popopx/pecs_session.h`", "Noise XX session and AEAD seal/open"],
@@ -388,7 +388,7 @@ if (rc == POPOPX_OK) {
           ["`popopx/pecs_ota.h`", "PXFW envelope, streaming verifier, publisher pinning"],
           ["`popopx/pecs_ringbuf.h`", "Lock-free SPSC rings and the overflow policy"],
           ["`popopx/transport.h`", "One-function transport adapter and BLE GATT contract"],
-          ["`popopx/secure_storage.h`", "`popopx_storage` and `popopx_signer` interfaces"],
+          ["`popopx/secure_storage.h`", "`popopx_storage`, `popopx_signer` and `popopx_identity_provider` interfaces"],
         ],
       },
       { type: "h2", text: "High-level lifecycle" },
@@ -436,7 +436,32 @@ int node_start(const popopx_transport *transport,
       },
       {
         type: "p",
-        text: "v1.2 adds two time hooks to `popopx_config`: a wall clock (`time()`, unix seconds) and a monotonic millisecond clock (`time_ms()`). Set `session_timeout_ms` only together with `time_ms()`; `popopx_init` rejects a deadline without the clock it needs (`POPOPX_ERR_TIME`) and rejects `fail_closed` without storage or an anchor (`POPOPX_ERR_NOTFOUND`).",
+        text: "Across v1.1.1 and v1.2, `popopx_config` carries three time hooks: the legacy wall clock `time()` (unix seconds), the preferred `time_info()` callback that also declares clock trust, and the monotonic `time_ms()` used for deadlines. Set `session_timeout_ms` only together with `time_ms()`; `popopx_init` rejects a deadline without the clock it needs (`POPOPX_ERR_TIME`) and rejects `fail_closed` without storage or an anchor (`POPOPX_ERR_NOTFOUND`).",
+      },
+      {
+        type: "p",
+        text: "v1.1.1 makes the wall clock's trust level explicit. Only `POPOPX_TIME_RTC` and `POPOPX_TIME_TRUSTED` feed wall time into credential and CRL checks; `POPOPX_TIME_NONE`, `POPOPX_TIME_UPTIME` and a failing callback yield `now_s = 0`, so credential windows are still applied literally rather than checked against a made-up date.",
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/popopx.h",
+        code: `typedef enum popopx_time_source {
+    POPOPX_TIME_NONE = 0,    /* no clock                                   */
+    POPOPX_TIME_UPTIME = 1,  /* monotonic since boot, not a wall clock     */
+    POPOPX_TIME_RTC = 2,     /* unauthenticated wall clock                 */
+    POPOPX_TIME_TRUSTED = 3  /* authenticated or externally anchored clock */
+} popopx_time_source;
+
+typedef struct popopx_time_info {
+    int64_t unix_s;         /* unix seconds; 0 = unknown                   */
+    uint32_t source;        /* popopx_time_source                          */
+    uint32_t uncertainty_s; /* advisory error bound, 0 = unspecified       */
+} popopx_time_info;
+
+/* popopx_config gains: */
+int (*time_info)(void *ctx, popopx_time_info *info); /* preferred clock */
+void *time_info_ctx;`,
       },
       {
         type: "code",
@@ -467,6 +492,34 @@ int node_connect(const uint8_t peer_pub[32])
         tone: "warn",
         title: "Do not invent a secure-storage type",
         text: "The SDK exposes `popopx_storage` for blobs and `popopx_signer` for signatures. `popopx_identity_storage_t` is the application-owned adapter shape shown on this site, not a symbol exported by the SDK. Implement load/persist/wipe in your board layer.",
+      },
+      { type: "h2", text: "v1.1.1 authorization gate and diagnostics" },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/popopx.h",
+        code: `int popopx_authorization_check(popopx *h, const uint8_t *cred_buf,
+                               size_t cred_len,
+                               const uint8_t peer_pub[PECS_ED25519_PUB_LEN],
+                               uint16_t required_caps,
+                               popopx_credential *out);
+
+typedef struct popopx_stats_info {
+    uint32_t pending_dropped; /* events dropped because the queue was full */
+    uint32_t pending_depth;   /* events currently queued                   */
+    uint32_t peers_active;    /* peer slots in the ACTIVE state            */
+} popopx_stats_info;
+
+int popopx_stats(const popopx *h, popopx_stats_info *out);`,
+      },
+      {
+        type: "list",
+        items: [
+          "One call runs the full gate: `popopx_credential_verify` against the pinned anchor and the handle's clock, a constant-time `subject == peer_pub` binding (`POPOPX_ERR_CREDENTIAL`), `popopx_credential_permits(required_caps, policy_caps)` (`POPOPX_ERR_AUTH`) and CRL containment.",
+          "A verified list rejects a matching `(subject, serial)` entry — serial 0 revokes every serial — with `POPOPX_ERR_AUTH`. When no verified list is available, `fail_closed = 1` returns `POPOPX_ERR_NOTFOUND` instead of authorizing unchecked; fail-open keeps the other checks.",
+          "The peer handshake calls the same gate with `PECS_CAP_MESSAGE`, so a revoked device cannot reach `PEER_UP`. `out` receives the decoded credential when non-NULL.",
+          "`popopx_stats` reports the pending ring (`POPOPX_MAX_PEERS + 2` entries, 6 with the default four peer slots): a full queue drops its oldest event and increments `pending_dropped`. Treat a rising counter as data loss, not backpressure — frames are pumped into events at receive time so a burst cannot hide in the router ring.",
+        ],
       },
       { type: "h2", text: "Low-level D2D path" },
       {
@@ -599,6 +652,30 @@ int popopx_ota_verify_multi(const void *header_bytes, size_t header_len,
           "`popopx_ota_finish` returns `POPOPX_ERR_ERASED` on a short stream or an integrity/signature failure: the verifier is destroyed and the transfer restarts from the envelope header. The verifier is wiped on every exit path.",
         ],
       },
+      { type: "h2", text: "v1.1.1 delegation chains" },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/pecs_credential.h",
+        code: `typedef struct popopx_credential_ref {
+    const uint8_t *buf;
+    size_t len;
+} popopx_credential_ref;
+
+int popopx_credential_verify_chain(popopx_credential *leaf,
+                                   const popopx_credential_ref *chain,
+                                   size_t chain_len,
+                                   const uint8_t trust_anchor[32],
+                                   int64_t now_s);`,
+      },
+      {
+        type: "list",
+        items: [
+          "`chain[0]` is verified against the anchor with the same rules as `popopx_credential_verify`: mandatory anchor, self-issued consistency and a literal time window.",
+          "Every hop must be signed by the previous credential's subject (constant-time, else `POPOPX_ERR_CREDENTIAL`), may only narrow capabilities (escalation is `POPOPX_ERR_CREDENTIAL`) and may only narrow validity (a child window escaping its parent is `POPOPX_ERR_TIME`).",
+          "`chain[chain_len - 1]` is the leaf and is written to `*leaf` on success. Skipped, reordered or replayed hops fail, and attenuation is re-checked at verification time, so a delegated signer cannot widen the root grant by signing directly.",
+        ],
+      },
       { type: "h2", text: "v1.2 peer lifecycle and router counters" },
       {
         type: "code",
@@ -663,6 +740,7 @@ link_uart_start(&router);               /* u16-LE length + frame */`,
         items: [
           "Return values are `POPOPX_OK` or a negative `POPOPX_ERR_*` code. `POPOPX_ERR_ARG` means the caller passed an impossible buffer or length.",
           "`POPOPX_ERR_ERASED` (-16) means a verifier or context was destroyed after an integrity failure — restart the transfer. `POPOPX_ERR_TIMEOUT` (-17) means a handshake or bind deadline expired and the session was poisoned.",
+          "`POPOPX_ERR_CORRUPT` (-18) means persisted state failed an integrity or length check; `POPOPX_ERR_IO` (-19) means the storage backend itself failed (bus, flash, permission). CRL loading treats I/O as fatal in both fail modes and degrades on NOTFOUND/CORRUPT per policy.",
           "The SDK does not allocate. Buffers are caller-owned and sizes are compile-time constants.",
           "A payload pointer from `popopx_poll` is valid only until the next poll; copy it before yielding.",
           "The router struct contains its RX ring; keep it static or in a long-lived allocation, never on a small task stack.",
@@ -689,7 +767,7 @@ link_uart_start(&router);               /* u16-LE length + frame */`,
         rows: [
           ["Is this peer authenticated?", "Noise XX + 97-byte bind", "Possession of the static key and an Ed25519 signature"],
           ["Is this peer authorized?", "PC credential verification", "Issuer signature, subject binding, capability bits, window"],
-          ["Is the credential still valid?", "CRL check (`popopx_crl_contains`) + local time policy", "Issuer-signed list, increasing epoch, `crl_max_age_s`"],
+          ["Is the credential still valid?", "High-level authorization gate (`popopx_authorization_check`) + local time policy", "Issuer signature, subject binding, capabilities, CRL containment, increasing epoch"],
           ["Is this frame fresh?", "Replay window + session sequence", "64-frame sliding bitmap"],
           ["Is this session still alive?", "Monotonic deadline + poison", "Key material wiped on expiry; later calls fail closed"],
         ],
@@ -701,13 +779,15 @@ link_uart_start(&router);               /* u16-LE length + frame */`,
       { type: "h2", text: "Startup gates" },
       {
         type: "p",
-        text: "Since v1.2 the high-level handle refuses configurations that would run without the evidence it is supposed to check:",
+        text: "Since v1.1.1 and v1.2 the high-level handle refuses configurations that would run without the evidence it is supposed to check:",
       },
       {
         type: "list",
         items: [
           "`popopx_init` returns `POPOPX_ERR_TIME` when `session_timeout_ms` is set without a monotonic `time_ms()`; a deadline cannot be armed on a clock the caller did not provide.",
           "With `fail_closed = 1` and no storage or no trust anchor, `popopx_init` returns `POPOPX_ERR_NOTFOUND` instead of starting a node that can never load a CRL.",
+          "`popopx_init` binds a configured `popopx_signer`'s public key to the device identity in constant time and refuses to start on a mismatch (`POPOPX_ERR_BINDING`), so a swapped or stale adapter cannot impersonate the node.",
+          "`popopx_identity_provider_load` runs the same binding on every load and wipes its temporaries; missing callbacks return `POPOPX_ERR_ARG`, load errors propagate unchanged, and a signer whose key differs from the loaded identity returns `POPOPX_ERR_BINDING`.",
           "`popopx_connect` binds the presented credential to this device: the subject must equal the local identity key, compared in constant time (`popopx_ct_compare`), or the call fails with `POPOPX_ERR_CREDENTIAL`. Pairing enforces the same subject check.",
           "A deadline expiry runs `popopx_session_poison`: keys are wiped, the session reports `POPOPX_ERR_TIMEOUT`, and later seal/open/read/write calls fail with `POPOPX_ERR_STATE`.",
         ],
@@ -715,12 +795,14 @@ link_uart_start(&router);               /* u16-LE length + frame */`,
       { type: "h2", text: "Two clocks, two trust levels" },
       {
         type: "p",
-        text: "The wall clock and the monotonic clock answer different questions and are configured separately. `time()` (unix seconds) decides credential windows and CRL freshness; it is untrusted input and only as good as the board's RTC. `time_ms()` measures elapsed time for handshake deadlines and never feeds validity checks.",
+        text: "The wall clock and the monotonic clock answer different questions and are configured separately. `time()` (unix seconds) decides credential windows and CRL freshness; it is untrusted input and only as good as the board's RTC. `time_ms()` measures elapsed time for handshake deadlines and never feeds validity checks. The preferred wall-clock hook is `time_info()`, which also declares where the reading comes from.",
       },
       {
         type: "list",
         items: [
-          "No RTC: leave `time()` unset or pass `now_s = 0`; the time policy is disabled while signature, anchor and subject checks still run.",
+          "Only `POPOPX_TIME_RTC` and `POPOPX_TIME_TRUSTED` feed wall time into credential and CRL checks. `POPOPX_TIME_NONE`, `POPOPX_TIME_UPTIME` and a failing callback all yield `now_s = 0`: the time policy degrades to anchored signature checks instead of accepting a made-up date.",
+          "No RTC: leave the clock unset or report `POPOPX_TIME_NONE` / `POPOPX_TIME_UPTIME`; signature, anchor and subject checks still run, and time windows apply literally rather than being skipped.",
+          "Never declare uptime as `POPOPX_TIME_TRUSTED` to get windows moving: a monotonic counter restarts at boot, so a stale device would present an ancient date and a compromised one could present any date it likes.",
           "Deadlines: set `session_timeout_ms` and provide `time_ms()`; each successful handshake step refreshes the deadline until the peer bind verifies, so a slow but live handshake is not killed.",
           "Never derive one from the other: feeding the wall clock into `time_ms()` lets a clock jump expire a live handshake or extend a dead one.",
         ],
@@ -741,7 +823,7 @@ link_uart_start(&router);               /* u16-LE length + frame */`,
       { type: "h2", text: "Key storage boundary" },
       {
         type: "p",
-        text: "The SDK defines two interfaces. `popopx_storage` reads, writes and erases blobs (for the CRL and pairing state). `popopx_signer` exposes a public key and a sign operation, so credential and CRL signatures can stay behind a secure element.",
+        text: "The SDK defines three interfaces. `popopx_storage` reads, writes and erases blobs (for the CRL and pairing state). `popopx_signer` exposes a public key and a sign operation, so credential and CRL signatures can stay behind a secure element. `popopx_identity_provider` loads the identity and, optionally, the signer in one call — and enforces the signer/identity binding on the way out.",
       },
       {
         type: "code",
@@ -774,7 +856,8 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       {
         type: "list",
         items: [
-          "Use `popopx_signer` for owner-side credential and CRL signing when the key lives in hardware.",
+          "Use `popopx_signer` for owner-side credential and CRL signing when the key lives in hardware; the SDK checks its public key against the identity in constant time before signing.",
+          "Use `popopx_identity_provider` when identity and signer share a secure element; one call loads both and applies the same binding check.",
           "Use `popopx_wipe` on seed copies after derivation.",
           "Do not log seeds, private keys or full credential buffers.",
           "On MCUs without a secure element, at-rest protection is a board decision; flash read-out protection is not a substitute for a secure element.",
@@ -792,7 +875,10 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ["`fail_closed = 1`", "Missing or stale CRL rejects the credential"],
           ["`fail_closed = 0`", "Missing or stale CRL returns `valid = 0`; application decides"],
           ["`crl_max_age_s = 0`", "Local staleness gate disabled; signature and anchor still enforced"],
-          ["`now_s = 0`", "Time policy disabled for targets without an RTC; signature and anchor still enforced"],
+          ["`now_s = 0`", "Time policy disabled for targets without a trusted clock; signature and anchor still enforced"],
+          ["Corrupt persisted list (`POPOPX_ERR_CORRUPT`)", "Treated as absent: fail-open degrades, fail-closed refuses"],
+          ["Storage backend failure (`POPOPX_ERR_IO`)", "Fatal in both modes — a broken bus is not a policy question"],
+          ["Persisted list older than the persisted epoch (rollback)", "`popopx_crl_store` rejects with `POPOPX_ERR_VERSION`; at load, fail-closed refuses to start and fail-open leaves `valid = 0`"],
         ],
       },
       {
@@ -801,7 +887,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       },
       {
         type: "p",
-        text: "`popopx_init` loads the persisted list and exposes it as `h.crl` / `h.crl_valid`. The high-level handle enforces signature, expiry and capabilities when it accepts a peer, but the revocation lookup itself is the application's step: call `popopx_crl_contains()` (constant-time, serial-0 wildcard) before treating a session as authorized. There is no automatic interception function — the split is documented, not hidden.",
+        text: "`popopx_init` loads the persisted list and exposes it as `h.crl` / `h.crl_valid`. Revocation is enforced inside `popopx_authorization_check()`: the same gate the peer handshake uses verifies signature, anchor, subject binding, capabilities and CRL containment, and returns `POPOPX_ERR_AUTH` for a matching `(subject, serial)` entry — serial 0 revokes every serial of that subject. With no verified list, `fail_closed = 1` returns `POPOPX_ERR_NOTFOUND` instead of authorizing unchecked. Applications can still call `popopx_crl_contains()` directly for their own display logic, but they no longer have to remember a separate lookup step.",
       },
       { type: "h2", text: "Replay and relay behavior" },
       {
@@ -821,6 +907,8 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ["Dead entropy source", "`popopx_random` rejects failure and all-zero output", "Device refuses to start or connect"],
           ["Stalled handshake or bind", "Deadline tick poisons the session", "Key material does not stay open for a peer that went quiet"],
           ["Rekey straggler", "Old-key frames capped at 16 per direction", "Frames beyond the tombstone window are dropped"],
+          ["Forged signer identity", "`popopx_init` constant-time signer/identity binding (`POPOPX_ERR_BINDING`)", "A swapped adapter is rejected before it can sign anything"],
+          ["Uptime presented as wall clock", "Only `POPOPX_TIME_RTC` / `POPOPX_TIME_TRUSTED` feed validity checks", "A lying RTC still lies; treat wall time as untrusted input"],
         ],
       },
       { type: "h2", text: "Out of scope" },
@@ -846,7 +934,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     id: "mobile",
     number: "05",
     title: "Mobile profile: BLE GATT and UART",
-    subtitle: "Whole-frame transports and the POPOPX Chat pairing and revocation loop.",
+    subtitle: "Whole-frame transports, the authorization gate, and the POPOPX Chat pairing and revocation loop.",
     readTime: "8 min",
     updated: "2026-12-06",
     blocks: [
@@ -934,7 +1022,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           "The phone signs the list. In the chat clients this is the `POPOPX_CRL` envelope: a 5-field signed body (`v`, `type`, `epoch`, `issued_at`, `entries`) plus `owner_public_key` and `signature`.",
           "Delivery is application-defined: a BLE characteristic, a QR or paste channel, or the same D2D CONTROL frame the clients use on the LAN.",
           "The device verifies issuer, signature and freshness, then `popopx_crl_store` persists the list and its epoch, rejecting any epoch that is not strictly greater.",
-          "The application calls `popopx_crl_contains()` before treating a new session as authorized; under `fail_closed = 1`, a missing or stale list aborts `popopx_init` instead of degrading.",
+          "The authorization gate calls `popopx_crl_contains()` inside `popopx_authorization_check()` and the peer handshake; under `fail_closed = 1`, a missing, stale or corrupt list fails the gate instead of degrading, and a storage I/O failure aborts start-up.",
         ],
       },
       {

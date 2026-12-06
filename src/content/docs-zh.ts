@@ -378,7 +378,7 @@ if (rc == POPOPX_OK) {
         type: "table",
         head: ["头文件", "用途"],
         rows: [
-          ["`popopx/popopx.h`", "高层上下文、配置、连接、发布、订阅、轮询"],
+          ["`popopx/popopx.h`", "高层上下文、配置、授权门禁、连接、发布、订阅、轮询、统计"],
           ["`popopx/pecs.h`", "低层 PECS 模块的伞形头"],
           ["`popopx/pecs_d2d.h`", "34 字节帧编解码与多跳路由器"],
           ["`popopx/pecs_session.h`", "Noise XX 会话与 AEAD 封装/解封"],
@@ -388,7 +388,7 @@ if (rc == POPOPX_OK) {
           ["`popopx/pecs_ota.h`", "PXFW 信封、流式验证器、发布者固定"],
           ["`popopx/pecs_ringbuf.h`", "无锁 SPSC 环形缓冲与溢出策略"],
           ["`popopx/transport.h`", "单函数传输适配器与 BLE GATT 契约"],
-          ["`popopx/secure_storage.h`", "`popopx_storage` 与 `popopx_signer` 接口"],
+          ["`popopx/secure_storage.h`", "`popopx_storage`、`popopx_signer` 与 `popopx_identity_provider` 接口"],
         ],
       },
       { type: "h2", text: "高层生命周期" },
@@ -436,7 +436,32 @@ int node_start(const popopx_transport *transport,
       },
       {
         type: "p",
-        text: "v1.2 给 `popopx_config` 增加两个时间钩子：墙上时钟（`time()`，Unix 秒）与单调毫秒时钟（`time_ms()`）。`session_timeout_ms` 只能与 `time_ms()` 一起设置；缺少时钟时 `popopx_init` 返回 `POPOPX_ERR_TIME`，`fail_closed` 缺少存储或信任锚时返回 `POPOPX_ERR_NOTFOUND`。",
+        text: "跨越 v1.1.1 与 v1.2，`popopx_config` 携带三个时间钩子：遗留的墙上时钟 `time()`（Unix 秒）、首选的 `time_info()` 回调（同时声明时钟信任级别），以及用于期限的单调 `time_ms()`。`session_timeout_ms` 只能与 `time_ms()` 一起设置；缺少所需时钟时 `popopx_init` 返回 `POPOPX_ERR_TIME`，`fail_closed` 缺少存储或信任锚时返回 `POPOPX_ERR_NOTFOUND`。",
+      },
+      {
+        type: "p",
+        text: "v1.1.1 把墙上时钟的信任级别显式化。只有 `POPOPX_TIME_RTC` 与 `POPOPX_TIME_TRUSTED` 会把墙上时间送入凭证与 CRL 检查；`POPOPX_TIME_NONE`、`POPOPX_TIME_UPTIME` 以及失败的回调都会得到 `now_s = 0`，因此凭证有效期仍按字面执行，而不是对照一个编造的日期。",
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/popopx.h",
+        code: `typedef enum popopx_time_source {
+    POPOPX_TIME_NONE = 0,    /* 无时钟                                     */
+    POPOPX_TIME_UPTIME = 1,  /* 自启动起单调，非墙上时钟                    */
+    POPOPX_TIME_RTC = 2,     /* 未认证的墙上时钟                            */
+    POPOPX_TIME_TRUSTED = 3  /* 已认证或外部锚定的时钟                       */
+} popopx_time_source;
+
+typedef struct popopx_time_info {
+    int64_t unix_s;         /* Unix 秒；0 = 未知                           */
+    uint32_t source;        /* popopx_time_source                          */
+    uint32_t uncertainty_s; /* 建议误差上界，0 = 未指定                     */
+} popopx_time_info;
+
+/* popopx_config 新增： */
+int (*time_info)(void *ctx, popopx_time_info *info); /* 首选的时钟 */
+void *time_info_ctx;`,
       },
       {
         type: "code",
@@ -467,6 +492,34 @@ int node_connect(const uint8_t peer_pub[32])
         tone: "warn",
         title: "不要臆造安全存储类型",
         text: "SDK 为数据块提供 `popopx_storage`，为签名提供 `popopx_signer`。`popopx_identity_storage_t` 是本网站展示的应用自带适配器形状，不是 SDK 导出的符号。请在板级层实现 load/persist/wipe。",
+      },
+      { type: "h2", text: "v1.1.1 授权门禁与状态诊断" },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/popopx.h",
+        code: `int popopx_authorization_check(popopx *h, const uint8_t *cred_buf,
+                               size_t cred_len,
+                               const uint8_t peer_pub[PECS_ED25519_PUB_LEN],
+                               uint16_t required_caps,
+                               popopx_credential *out);
+
+typedef struct popopx_stats_info {
+    uint32_t pending_dropped; /* 因队列已满而丢弃的事件数 */
+    uint32_t pending_depth;   /* 当前排队的事件数           */
+    uint32_t peers_active;    /* 处于 ACTIVE 状态的对端槽位 */
+} popopx_stats_info;
+
+int popopx_stats(const popopx *h, popopx_stats_info *out);`,
+      },
+      {
+        type: "list",
+        items: [
+          "一次调用跑完整门禁：对照固化信任锚与句柄时钟执行 `popopx_credential_verify`、常数时间比对 `subject == peer_pub`（失败为 `POPOPX_ERR_CREDENTIAL`）、`popopx_credential_permits(required_caps, policy_caps)`（失败为 `POPOPX_ERR_AUTH`）以及 CRL 拦截。",
+          "存在已验证列表时，匹配的 `(subject, serial)` 条目——serial 0 撤销该 subject 的全部序列号——返回 `POPOPX_ERR_AUTH`。没有已验证列表时，`fail_closed = 1` 返回 `POPOPX_ERR_NOTFOUND` 而不是未经检查地放行；fail-open 保留其余检查。",
+          "对端握手以 `PECS_CAP_MESSAGE` 调用同一门禁，因此被撤销的设备无法进入 `PEER_UP`。`out` 非 NULL 时接收解码后的凭证。",
+          "`popopx_stats` 报告待处理环（`POPOPX_MAX_PEERS + 2` 个条目，默认四个对端槽位时为 6）：队列满时丢弃最旧事件并累加 `pending_dropped`。把递增的计数当作数据丢失而不是背压——帧在接收时就泵入事件，突发的帧流无法藏进路由器环里。",
+        ],
       },
       { type: "h2", text: "低层 D2D 路径" },
       {
@@ -599,6 +652,30 @@ int popopx_ota_verify_multi(const void *header_bytes, size_t header_len,
           "`popopx_ota_finish` 在流被截断或完整性/签名失败时返回 `POPOPX_ERR_ERASED`：验证器被销毁，传输需从信封头重新开始。验证器在每条退出路径上都会被擦除。",
         ],
       },
+      { type: "h2", text: "v1.1.1 委托链" },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/pecs_credential.h",
+        code: `typedef struct popopx_credential_ref {
+    const uint8_t *buf;
+    size_t len;
+} popopx_credential_ref;
+
+int popopx_credential_verify_chain(popopx_credential *leaf,
+                                   const popopx_credential_ref *chain,
+                                   size_t chain_len,
+                                   const uint8_t trust_anchor[32],
+                                   int64_t now_s);`,
+      },
+      {
+        type: "list",
+        items: [
+          "`chain[0]` 按与 `popopx_credential_verify` 相同的规则对照信任锚验证：信任锚必需、自签发一致性、按字面执行的有效期窗口。",
+          "每一跳都必须由上一凭证的 subject 签名（常数时间比对，失败为 `POPOPX_ERR_CREDENTIAL`），只能收窄能力（越权为 `POPOPX_ERR_CREDENTIAL`），只能收窄有效期（子窗口超出父窗口为 `POPOPX_ERR_TIME`）。",
+          "`chain[chain_len - 1]` 是叶子凭证，成功时写入 `*leaf`。跳序被跳过、重排或重放都会失败，且衰减在验证时重新检查，因此被委托的签发者无法通过直接签名来扩宽根授权。",
+        ],
+      },
       { type: "h2", text: "v1.2 对端生命周期与路由器计数" },
       {
         type: "code",
@@ -663,6 +740,7 @@ link_uart_start(&router);               /* u16-LE 长度 + 帧 */`,
         items: [
           "返回值为 `POPOPX_OK` 或负的 `POPOPX_ERR_*`。`POPOPX_ERR_ARG` 表示调用方传入了不可能的缓冲区或长度。",
           "`POPOPX_ERR_ERASED`（-16）表示验证器或上下文因完整性失败被销毁——请重新开始传输。`POPOPX_ERR_TIMEOUT`（-17）表示握手或 bind 期限耗尽，会话已被毒化。",
+          "`POPOPX_ERR_CORRUPT`（-18）表示持久化状态未通过完整性或长度检查；`POPOPX_ERR_IO`（-19）表示存储后端本身失败（总线、Flash、权限）。CRL 加载在两种 fail 模式下都把 I/O 视为致命错误，并按策略在 NOTFOUND/CORRUPT 时降级。",
           "SDK 不做动态分配。缓冲区归调用方所有，大小是编译期常量。",
           "`popopx_poll` 返回的载荷指针只在下一次轮询前有效；让出 CPU 前请复制。",
           "路由器结构体内含接收环；请放静态区或长生命周期分配，不要放在小任务栈上。",
@@ -689,7 +767,7 @@ link_uart_start(&router);               /* u16-LE 长度 + 帧 */`,
         rows: [
           ["对端是否通过认证？", "Noise XX + 97 字节 bind", "静态密钥占有 + Ed25519 签名"],
           ["对端是否被授权？", "PC 凭证验证", "签发者签名、subject 绑定、能力位、有效期"],
-          ["凭证是否仍有效？", "CRL 查询（`popopx_crl_contains`）+ 本地时间策略", "签发者签名列表、递增 epoch、`crl_max_age_s`"],
+          ["凭证是否仍有效？", "高层授权门禁（`popopx_authorization_check`）+ 本地时间策略", "签发者签名、subject 绑定、能力位、CRL 拦截、递增 epoch"],
           ["帧是否新鲜？", "重放窗口 + 会话序列", "64 帧滑动位图"],
           ["会话是否仍在线？", "单调期限 + 毒化", "期限耗尽即清空密钥；后续调用 fail closed"],
         ],
@@ -701,13 +779,15 @@ link_uart_start(&router);               /* u16-LE 长度 + 帧 */`,
       { type: "h2", text: "启动门槛" },
       {
         type: "p",
-        text: "自 v1.2 起，高层句柄会拒绝那些缺少应有证据仍要运行的配置：",
+        text: "自 v1.1.1 与 v1.2 起，高层句柄会拒绝那些缺少应有证据仍要运行的配置：",
       },
       {
         type: "list",
         items: [
           "设置了 `session_timeout_ms` 却没有单调 `time_ms()` 时，`popopx_init` 返回 `POPOPX_ERR_TIME`；时钟未提供，期限就不能武装。",
           "`fail_closed = 1` 且没有存储或没有信任锚时，`popopx_init` 返回 `POPOPX_ERR_NOTFOUND`，而不是启动一个永远无法加载 CRL 的节点。",
+          "`popopx_init` 以常数时间把所配置 `popopx_signer` 的公钥与设备身份绑定，不一致即拒绝启动（`POPOPX_ERR_BINDING`），被调换或过期的适配器无法冒充本节点。",
+          "`popopx_identity_provider_load` 在每次加载时执行同样的绑定并擦除临时值；回调缺失返回 `POPOPX_ERR_ARG`，加载错误原样上抛，签名器公钥与加载的身份不一致返回 `POPOPX_ERR_BINDING`。",
           "`popopx_connect` 把出示的凭证绑定到本设备：subject 必须等于本地身份公钥，以常数时间比较（`popopx_ct_compare`），否则返回 `POPOPX_ERR_CREDENTIAL`。配对执行同样的 subject 检查。",
           "期限耗尽会执行 `popopx_session_poison`：密钥被清空，会话报告 `POPOPX_ERR_TIMEOUT`，之后的 seal/open/read/write 返回 `POPOPX_ERR_STATE`。",
         ],
@@ -715,12 +795,14 @@ link_uart_start(&router);               /* u16-LE 长度 + 帧 */`,
       { type: "h2", text: "两个时钟，两种信任级别" },
       {
         type: "p",
-        text: "墙上时钟与单调时钟回答不同问题，分别配置。`time()`（Unix 秒）决定凭证有效期与 CRL 新鲜度；它是不受信的输入，水平取决于板载 RTC。`time_ms()` 只度量握手期限的流逝时间，绝不参与有效性检查。",
+        text: "墙上时钟与单调时钟回答不同问题，分别配置。`time()`（Unix 秒）决定凭证有效期与 CRL 新鲜度；它是不受信的输入，水平取决于板载 RTC。`time_ms()` 只度量握手期限的流逝时间，绝不参与有效性检查。首选的墙上时钟钩子是 `time_info()`，它同时声明读数的来源。",
       },
       {
         type: "list",
         items: [
-          "无 RTC：不设置 `time()` 或传 `now_s = 0`；时间策略关闭，签名、锚与 subject 检查仍执行。",
+          "只有 `POPOPX_TIME_RTC` 与 `POPOPX_TIME_TRUSTED` 会把墙上时间送入凭证与 CRL 检查。`POPOPX_TIME_NONE`、`POPOPX_TIME_UPTIME` 以及失败的回调都会得到 `now_s = 0`：时间策略降级为锚定的签名检查，而不是接受一个编造的日期。",
+          "无 RTC：不设置该时钟，或报告 `POPOPX_TIME_NONE` / `POPOPX_TIME_UPTIME`；签名、锚与 subject 检查仍执行，有效期窗口按字面执行而不是被跳过。",
+          "绝不为了“让时间窗口动起来”而把运行时长声明为 `POPOPX_TIME_TRUSTED`：单调计数器每次启动都归零，过期的设备会给出远古日期，而被攻陷的设备可以给出任意日期。",
           "期限：设置 `session_timeout_ms` 并提供 `time_ms()`；对端 bind 验证前，每次成功握手都会刷新期限，慢但活的握手不会被误杀。",
           "绝不互相派生：把墙上时钟喂给 `time_ms()`，一次时钟跳变就可能杀死活着的握手，或延长已死的握手。",
         ],
@@ -741,7 +823,7 @@ link_uart_start(&router);               /* u16-LE 长度 + 帧 */`,
       { type: "h2", text: "密钥存储边界" },
       {
         type: "p",
-        text: "SDK 定义两个接口。`popopx_storage` 读写擦除数据块（用于 CRL 与配对状态）。`popopx_signer` 暴露公钥与签名操作，使凭证和 CRL 签名可以留在安全元件之后。",
+        text: "SDK 定义三个接口。`popopx_storage` 读写擦除数据块（用于 CRL 与配对状态）。`popopx_signer` 暴露公钥与签名操作，使凭证和 CRL 签名可以留在安全元件之后。`popopx_identity_provider` 在一次调用中加载身份，并可一并加载签名器——且在返回前执行签名器/身份绑定检查。",
       },
       {
         type: "code",
@@ -774,7 +856,8 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       {
         type: "list",
         items: [
-          "当所有者密钥存放在硬件中时，用 `popopx_signer` 签发凭证与 CRL。",
+          "当所有者密钥存放在硬件中时，用 `popopx_signer` 签发凭证与 CRL；SDK 在签名前以常数时间把它的公钥与身份比对。",
+          "身份与签名器共用安全元件时，用 `popopx_identity_provider`：一次调用加载两者并执行同样的绑定检查。",
           "派生完成后对种子副本调用 `popopx_wipe`。",
           "不要记录种子、私钥或完整凭证缓冲区。",
           "没有安全元件的 MCU 上，静态保护是板级决策；Flash 读保护不能替代安全元件。",
@@ -792,7 +875,10 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ["`fail_closed = 1`", "CRL 缺失或过期时拒绝凭证"],
           ["`fail_closed = 0`", "CRL 缺失或过期时返回 `valid = 0`，由应用决定"],
           ["`crl_max_age_s = 0`", "关闭本地过期门槛；签名与锚仍强制"],
-          ["`now_s = 0`", "无 RTC 目标关闭时间策略；签名与锚仍强制"],
+          ["`now_s = 0`", "无可信时钟目标关闭时间策略；签名与锚仍强制"],
+          ["持久化列表损坏（`POPOPX_ERR_CORRUPT`）", "视为缺失：fail-open 降级，fail-closed 拒绝"],
+          ["存储后端故障（`POPOPX_ERR_IO`）", "两种模式下都致命——总线损坏不是策略问题"],
+          ["持久化列表旧于已存 epoch（回滚）", "`popopx_crl_store` 以 `POPOPX_ERR_VERSION` 拒绝写入；加载时 fail-closed 拒绝启动，fail-open 保持 `valid = 0`"],
         ],
       },
       {
@@ -801,7 +887,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       },
       {
         type: "p",
-        text: "`popopx_init` 加载已持久化的列表，并通过 `h.crl` / `h.crl_valid` 暴露。高层句柄在接受对端时执行签名、有效期与能力检查，但撤销查询本身是应用的步骤：在把会话视为已授权之前调用 `popopx_crl_contains()`（常数时间，serial 0 通配）。SDK 没有自动拦截函数——这种分工是明示的，不是隐藏的。",
+        text: "`popopx_init` 加载已持久化的列表，并通过 `h.crl` / `h.crl_valid` 暴露。撤销在 `popopx_authorization_check()` 内部强制执行：对端握手使用的同一门禁会验证签名、锚、subject 绑定、能力与 CRL 拦截；匹配的 `(subject, serial)` 条目返回 `POPOPX_ERR_AUTH`——serial 0 撤销该 subject 的全部序列号。没有已验证列表时，`fail_closed = 1` 返回 `POPOPX_ERR_NOTFOUND`，而不是未经检查地放行。应用仍可直接调用 `popopx_crl_contains()` 用于自己的展示逻辑，但不再需要记得单独做一次查询。",
       },
       { type: "h2", text: "重放与中继行为" },
       {
@@ -821,6 +907,8 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ["熵源死亡", "`popopx_random` 拒绝失败与全零输出", "设备拒绝启动或连接"],
           ["握手或 bind 停滞", "期限 tick 毒化会话", "失联对端无法让密钥材料保持开放"],
           ["rekey 掉队帧", "旧密钥帧每方向上限 16 帧", "超出墓碑窗口的帧被丢弃"],
+          ["伪造签名器身份", "`popopx_init` 常数时间绑定签名器/身份（`POPOPX_ERR_BINDING`）", "被调换的适配器在签出任何内容前就被拒绝"],
+          ["以运行时长冒充墙上时钟", "只有 `POPOPX_TIME_RTC` / `POPOPX_TIME_TRUSTED` 参与有效性检查", "撒谎的 RTC 仍会撒谎；把墙上时间当作不受信输入"],
         ],
       },
       { type: "h2", text: "不在范围内" },
@@ -846,7 +934,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     id: "mobile",
     number: "05",
     title: "移动端档案：BLE GATT 与 UART",
-    subtitle: "整帧传输，以及与 POPOPX Chat 的配对与撤销闭环。",
+    subtitle: "整帧传输、授权门禁，以及与 POPOPX Chat 的配对与撤销闭环。",
     readTime: "8 分钟",
     updated: "2026-12-06",
     blocks: [
@@ -934,7 +1022,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           "手机签名列表。在聊天客户端中这是 `POPOPX_CRL` 信封：5 字段签名主体（`v`、`type`、`epoch`、`issued_at`、`entries`）加 `owner_public_key` 与 `signature`。",
           "送达方式由应用决定：BLE 特征、二维码或粘贴通道，或客户端在局域网上使用的同一个 D2D CONTROL 帧。",
           "设备验证签发者、签名与新鲜度，然后 `popopx_crl_store` 持久化列表与 epoch，拒绝任何非严格递增的 epoch。",
-          "应用在把新会话视为已授权之前调用 `popopx_crl_contains()`；在 `fail_closed = 1` 下，列表缺失或过期会中止 `popopx_init`，而不是降级放行。",
+          "授权门禁在 `popopx_authorization_check()` 与对端握手内部调用 `popopx_crl_contains()`；在 `fail_closed = 1` 下，列表缺失、过期或损坏会使门禁失败而不是降级放行，存储 I/O 故障则中止启动。",
         ],
       },
       {
