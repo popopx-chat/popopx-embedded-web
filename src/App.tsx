@@ -4,6 +4,7 @@ import { scrollToSection } from "./lib/site";
 import { Navbar } from "./components/Navbar";
 import { Hero } from "./components/Hero";
 import { Topology } from "./components/Topology";
+import { Value } from "./components/Value";
 import { Capabilities, Comparison } from "./components/Comparison";
 import { Pecs } from "./components/Pecs";
 import { Trust } from "./components/Trust";
@@ -62,6 +63,7 @@ export function App() {
       <main id="main">
         <Hero />
         <Topology />
+        <Value />
         <Capabilities />
         <Comparison />
         <Pecs />

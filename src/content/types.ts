@@ -2,6 +2,7 @@ export type Locale = "en" | "zh";
 
 export type SectionId =
   | "overview"
+  | "value"
   | "capabilities"
   | "pecs"
   | "trust"
@@ -152,6 +153,30 @@ export interface TopologyCopy {
   flowDone: string;
   tryNode: string;
   nodes: Record<TopologyNodeId, TopologyNodeCopy>;
+  footnote: string;
+}
+
+export type ValueIcon = "billing" | "offline" | "privacy" | "silicon" | "app";
+
+export interface ValueItemCopy {
+  id: string;
+  icon: ValueIcon;
+  tag: string;
+  title: string;
+  problem: string;
+  solution: string;
+  metric: string;
+  metricLabel: string;
+}
+
+export interface ValueCopy {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  oldLabel: string;
+  newLabel: string;
+  items: ValueItemCopy[];
+  cta: string;
   footnote: string;
 }
 
@@ -335,48 +360,114 @@ export interface GuideCopy {
   description: string;
 }
 
+export type AuthScopeId = "sensor.read" | "gpio.control" | "d2d.relay" | "ota.verify";
+export type DemoChipId = "esp32s3" | "stm32h5" | "nrf52840" | "linux";
+export type DemoStepId = "offer" | "scan" | "sign" | "enforce";
+export type ArtifactTabId = "auth" | "credential" | "crl";
+
+export interface DemoScopeCopy {
+  id: AuthScopeId;
+  label: string;
+  description: string;
+  pecs: string;
+}
+
+export interface DemoChipCopy {
+  id: DemoChipId;
+  label: string;
+  meta: string;
+}
+
 export interface ProvisioningCopy {
   badge: string;
   title: string;
   lead: string;
+  steps: { id: DemoStepId; label: string; note: string }[];
+  mcuTitle: string;
+  chipLabel: string;
+  chips: DemoChipCopy[];
   deviceLabel: string;
   devicePlaceholder: string;
   generate: string;
   regenerate: string;
-  runAll: string;
+  offerTitle: string;
+  offerWaiting: string;
+  offerHint: string;
+  offerVerified: string;
+  scanTitle: string;
+  scan: string;
+  scanHint: string;
+  walletTitle: string;
+  walletSubtitle: string;
+  walletStatus: string;
+  requestTitle: string;
+  requestLine: string;
+  permissionsTitle: string;
+  permissionsHint: string;
+  scopes: DemoScopeCopy[];
+  validityLabel: string;
+  validity: { label: string; seconds: number }[];
+  confirm: string;
+  confirmHint: string;
   sign: string;
-  verify: string;
-  tamper: string;
-  expire: string;
+  signed: string;
+  signedHint: string;
+  revoke: string;
+  revoked: string;
+  revokeHint: string;
+  enforcementTitle: string;
+  enforcementHint: string;
+  commandSend: string;
+  commandTamper: string;
   reset: string;
-  working: string;
-  terminalTitle: string;
-  terminalIdle: string;
-  qrTitle: string;
-  qrHint: string;
-  qrWaiting: string;
-  tokenTitle: string;
-  tokenWaiting: string;
+  commandIdle: string;
+  commandPass: string;
+  commandTampered: string;
+  commandRevoked: string;
+  commandWaiting: string;
   checksTitle: string;
-  checks: { signature: string; subject: string; possession: string; window: string };
-  checkState: { pending: string; pass: string; fail: string; expired: string };
+  checks: {
+    grant: string;
+    command: string;
+    credential: string;
+    binding: string;
+    window: string;
+    revocation: string;
+  };
+  checkState: { pending: string; pass: string; fail: string; expired: string; revoked: string };
   status: {
     idle: string;
-    generated: string;
-    authorized: string;
+    offer: string;
+    scanned: string;
+    signed: string;
     verified: string;
     tampered: string;
     expired: string;
+    revoked: string;
     unsupported: string;
   };
   statusNote: string;
-  scopesLabel: string;
-  tableLabel: string;
-  tableWaiting: string;
+  terminalTitle: string;
+  terminalIdle: string;
+  artifactsTitle: string;
+  artifactTabs: Record<ArtifactTabId, string>;
+  artifactWaiting: Record<ArtifactTabId, string>;
+  labels: {
+    deviceId: string;
+    publicKey: string;
+    ownerKey: string;
+    serial: string;
+    expires: string;
+    scopes: string;
+    epoch: string;
+    offer: string;
+    credential: string;
+    crl: string;
+    signature: string;
+  };
+  copy: string;
   note: string;
   unsupported: string;
-  copyToken: string;
-  viewRaw: string;
 }
 
 export interface QuickstartCopy {
@@ -517,6 +608,7 @@ export interface SiteContent {
   nav: NavCopy;
   hero: HeroCopy;
   topology: TopologyCopy;
+  value: ValueCopy;
   capabilities: CapabilitiesCopy;
   comparison: ComparisonCopy;
   pecs: PecsCopy;

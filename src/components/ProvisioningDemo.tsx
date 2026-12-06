@@ -1,14 +1,33 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Input, Spinner } from "glisse";
 import { useSite } from "../i18n";
-import type { ProvisioningCopy } from "../content/types";
+import type {
+  ArtifactTabId,
+  AuthScopeId,
+  DemoChipId,
+  ProvisioningCopy,
+} from "../content/types";
 import { CodeBlock, CopyButton } from "./Code";
-import { AlertTriangle, CheckCircle, Close, Info, Key, Shield } from "./Icons";
+import {
+  AlertTriangle,
+  CheckCircle,
+  Close,
+  Clock,
+  Cpu,
+  Fingerprint,
+  Info,
+  Key,
+  Lock,
+  Network,
+  Phone,
+  Shield,
+} from "./Icons";
 
 type CheckName = keyof ProvisioningCopy["checks"];
 type CheckState = keyof ProvisioningCopy["checkState"];
 type Phase = keyof ProvisioningCopy["status"];
 type Checks = Record<CheckName, CheckState>;
+type CommandState = "waiting" | "idle" | "pass" | "tampered" | "revoked";
 type Bytes = Uint8Array<ArrayBuffer>;
 
 const OFFER_LEN = 121;
@@ -20,7 +39,6 @@ const PAIR_LABEL = new TextEncoder().encode("POPOPX-PECS-PAIR-v1");
 const CAP_MESSAGE = 0x01;
 const CAP_ROUTE = 0x02;
 const CAP_RELAY = 0x04;
-const CAP_PAIR = 0x08;
 
 interface Credential {
   bytes: Bytes;
@@ -32,21 +50,53 @@ interface Credential {
   notAfter: number;
 }
 
-const PENDING: Checks = {
-  signature: "pending",
-  subject: "pending",
-  possession: "pending",
-  window: "pending",
+interface AuthorizationGrant {
+  alg: "Ed25519";
+  aud: string;
+  device: string;
+  exp: number;
+  iat: number;
+  iss: string;
+  scopes: AuthScopeId[];
+  serial: number;
+  typ: "POPOPX_AUTHORIZATION";
+  v: 1;
+}
+
+interface GrantRecord {
+  grant: AuthorizationGrant;
+  signature: Bytes;
+  credential: Credential;
+}
+
+interface CrlRecord {
+  bytes: Bytes;
+  epoch: number;
+  issuedAt: number;
+  serial: number;
+}
+
+const DEFAULT_SCOPES: Record<AuthScopeId, boolean> = {
+  "sensor.read": true,
+  "gpio.control": true,
+  "d2d.relay": false,
+  "ota.verify": false,
 };
 
-const CAP_LABELS: { bit: number; name: string }[] = [
-  { bit: CAP_MESSAGE, name: "MESSAGE" },
-  { bit: CAP_ROUTE, name: "ROUTE" },
-  { bit: CAP_RELAY, name: "RELAY" },
-  { bit: CAP_PAIR, name: "PAIR" },
-];
+const PENDING: Checks = {
+  grant: "pending",
+  command: "pending",
+  credential: "pending",
+  binding: "pending",
+  window: "pending",
+  revocation: "pending",
+};
 
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+function utf8(value: string): Bytes {
+  return new TextEncoder().encode(value);
+}
 
 function toB64Url(bytes: Uint8Array): string {
   let binary = "";
@@ -107,7 +157,7 @@ function hexDump(bytes: Uint8Array): string {
   return lines.join("\n");
 }
 
-function signedLabel(): Bytes {
+function certifiedLabel(): Bytes {
   const out = new Uint8Array(32);
   out.set(PAIR_LABEL);
   return out;
@@ -151,36 +201,119 @@ function buildCredentialBytes(
   out[96] = labelBytes.length;
   out.set(labelBytes, 97);
   out.set(signature, prefixLen);
-  return { bytes: out, prefixLen, labelBytes: labelBytes.length, capabilities, serial, notBefore, notAfter };
+  return {
+    bytes: out,
+    prefixLen,
+    labelBytes: labelBytes.length,
+    capabilities,
+    serial,
+    notBefore,
+    notAfter,
+  };
 }
 
-function tamperCaps(credential: Credential): Credential {
-  const bytes = credential.bytes.slice();
-  bytes[4] = (bytes[4] ^ 0x7f) & 0xff;
-  return { ...credential, bytes, capabilities: new DataView(bytes.buffer).getUint16(4, true) };
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value) ?? "null";
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(",")}]`;
+  }
+  const record = value as Record<string, unknown>;
+  const fields = Object.keys(record)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`);
+  return `{${fields.join(",")}}`;
+}
+
+async function signBytes(key: CryptoKey, data: Bytes): Promise<Bytes> {
+  return new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, key, data));
+}
+
+async function verifyBytes(
+  key: CryptoKey,
+  signature: Bytes,
+  data: Bytes,
+): Promise<boolean> {
+  try {
+    return await crypto.subtle.verify({ name: "Ed25519" }, key, signature, data);
+  } catch {
+    return false;
+  }
+}
+
+function capMask(scopes: AuthScopeId[]): number {
+  let caps = 0;
+  for (const scope of scopes) {
+    if (scope === "d2d.relay") caps |= CAP_RELAY;
+    else if (scope === "ota.verify") caps |= CAP_MESSAGE | CAP_ROUTE;
+    else caps |= CAP_MESSAGE;
+  }
+  return caps;
+}
+
+async function buildCrl(
+  issuer: Bytes,
+  subject: Bytes,
+  serial: number,
+  epoch: number,
+  issuedAt: number,
+  ownerKey: CryptoKey,
+): Promise<CrlRecord> {
+  const entrySize = 40;
+  const prefixLen = 56 + entrySize;
+  const out = new Uint8Array(prefixLen + 64);
+  const view = new DataView(out.buffer);
+  out[0] = 0x50;
+  out[1] = 0x52;
+  out[2] = 1;
+  out[3] = 0;
+  view.setUint32(4, epoch, true);
+  view.setBigInt64(8, BigInt(issuedAt), true);
+  view.setUint32(16, 0, true);
+  view.setUint32(20, 1, true);
+  out.set(issuer, 24);
+  out.set(subject, 56);
+  view.setBigUint64(88, BigInt(serial), true);
+  const signature = await signBytes(ownerKey, out.slice(0, prefixLen));
+  out.set(signature, prefixLen);
+  return { bytes: out, epoch, issuedAt, serial };
+}
+
+function shot(bytes: Uint8Array, max = 18): string {
+  const value = toB64Url(bytes);
+  return value.length > max ? `${value.slice(0, max)}…` : value;
 }
 
 export function ProvisioningDemo() {
-  const { t } = useSite();
+  const { t, locale } = useSite();
   const p = t.quickstart.provisioning;
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [supported, setSupported] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [label, setLabel] = useState("");
+  const [chip, setChip] = useState<DemoChipId>(p.chips[0].id);
   const [deviceId, setDeviceId] = useState<string | null>(null);
-  const [credential, setCredential] = useState<Credential | null>(null);
-  const [checks, setChecks] = useState<Checks>(PENDING);
-  const [log, setLog] = useState<string[]>([p.terminalIdle]);
+  const [offer, setOffer] = useState<{ bytes: Bytes; publicKey: Bytes } | null>(null);
   const [qr, setQr] = useState<string | null>(null);
+  const [scanned, setScanned] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [scopes, setScopes] = useState<Record<AuthScopeId, boolean>>(DEFAULT_SCOPES);
+  const [validitySeconds, setValiditySeconds] = useState(p.validity[2].seconds);
+  const [grant, setGrant] = useState<GrantRecord | null>(null);
+  const [crl, setCrl] = useState<CrlRecord | null>(null);
+  const [checks, setChecks] = useState<Checks>(PENDING);
+  const [commandState, setCommandState] = useState<CommandState>("waiting");
+  const [log, setLog] = useState<string[]>([p.terminalIdle]);
+  const [tab, setTab] = useState<ArtifactTabId>("auth");
 
   const ownerKeys = useRef<CryptoKeyPair | null>(null);
   const ownerPublic = useRef<Bytes | null>(null);
-  const deviceKeys = useRef<CryptoKeyPair | null>(null);
   const devicePublic = useRef<Bytes | null>(null);
-  const offer = useRef<Bytes | null>(null);
-  const credentialRef = useRef<Credential | null>(null);
+  const offerBytes = useRef<Bytes | null>(null);
   const deviceIdRef = useRef<string | null>(null);
+  const signedGrant = useRef<GrantRecord | null>(null);
   const busyRef = useRef(false);
   const terminal = useRef<HTMLDivElement>(null);
 
@@ -222,12 +355,45 @@ export function ProvisioningDemo() {
     }
   };
 
-  const generate = async (): Promise<boolean> => {
+  const activeChip = p.chips.find((item) => item.id === chip) ?? p.chips[0];
+  const deviceLabelValue = label.trim() || `${activeChip.label} node`;
+  const selectedScopes = p.scopes.filter((scope) => scopes[scope.id]).map((scope) => scope.id);
+  const stepIndex = !offer ? 0 : !scanned ? 1 : !confirmed ? 1 : !grant ? 2 : 3;
+
+  const resetState = () => {
+    ownerKeys.current = null;
+    ownerPublic.current = null;
+    devicePublic.current = null;
+    offerBytes.current = null;
+    deviceIdRef.current = null;
+    signedGrant.current = null;
+    setDeviceId(null);
+    setOffer(null);
+    setQr(null);
+    setScanned(false);
+    setConfirmed(false);
+    setGrant(null);
+    setCrl(null);
+    setChecks(PENDING);
+    setCommandState("waiting");
+    setTab("auth");
+    setPhase(supported === false ? "unsupported" : "idle");
+    setLog([p.terminalIdle]);
+  };
+
+  const selectChip = (next: DemoChipId) => {
+    if (busy || next === chip) return;
+    resetState();
+    setChip(next);
+  };
+
+  const generate = async (): Promise<void> => {
     try {
-      const name = label.trim() || "unlabeled-node";
+      const name = deviceLabelValue;
+      setLabel(name);
       setLog([
-        `$ popopx-provision --label "${name}"`,
-        "> Ed25519 keypairs · offer 0xB8 · local only",
+        `$ popopx-provision --target ${activeChip.label} --label "${name}"`,
+        "> Ed25519 keypairs · 0xB8 offer · local only",
       ]);
       const [device, owner] = await Promise.all([
         crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]),
@@ -244,28 +410,31 @@ export function ProvisioningDemo() {
       prefix.set(devicePub, 1);
       prefix.set(nonce, 33);
       new DataView(prefix.buffer).setBigInt64(49, 0n, true);
-      const signature = new Uint8Array(
-        await crypto.subtle.sign({ name: "Ed25519" }, device.privateKey, concat(signedLabel(), prefix)),
-      );
+      const signature = await signBytes(device.privateKey, concat(certifiedLabel(), prefix));
       const nextOffer = buildOffer(devicePub, nonce, 0, signature);
 
       ownerKeys.current = owner;
       ownerPublic.current = ownerPub;
-      deviceKeys.current = device;
       devicePublic.current = devicePub;
+      offerBytes.current = nextOffer;
       deviceIdRef.current = id;
-      offer.current = nextOffer;
-      credentialRef.current = null;
+      signedGrant.current = null;
 
       setDeviceId(id);
-      setCredential(null);
+      setOffer({ bytes: nextOffer, publicKey: devicePub });
+      setScanned(false);
+      setConfirmed(false);
+      setGrant(null);
+      setCrl(null);
       setChecks(PENDING);
-      setPhase("generated");
+      setCommandState("waiting");
+      setTab("auth");
+      setPhase("offer");
       appendLog([
         `✓ device Ed25519 keypair · ${id}`,
-        `✓ offer 0xB8 · ${OFFER_LEN} B · self-signed`,
+        `✓ 0xB8 offer · ${OFFER_LEN} B · self-signed`,
         "✓ owner keypair (demo, in-memory)",
-        "> awaiting owner credential",
+        "> awaiting wallet scan",
       ]);
 
       const uri = `popopx://pair?v=1&d=${toB64Url(nextOffer)}`;
@@ -277,251 +446,337 @@ export function ProvisioningDemo() {
         color: { dark: "#12132a", light: "#ffffff" },
       });
       setQr(dataUrl);
-      return true;
     } catch (error) {
-      if (supported === false) {
-        setPhase("unsupported");
-      } else {
-        appendLog([`✗ ${error instanceof Error ? error.message : String(error)}`]);
-      }
-      return false;
-    }
-  };
-
-  const sign = async (): Promise<boolean> => {
-    const owner = ownerKeys.current;
-    const issuer = ownerPublic.current;
-    const subject = devicePublic.current;
-    if (!owner || !issuer || !subject) return false;
-    try {
-      const now = Math.floor(Date.now() / 1000);
-      const labelBytes = new TextEncoder().encode(label.trim() || "unlabeled-node").slice(0, CRED_MAX_LABEL);
-      const capabilities = CAP_MESSAGE | CAP_ROUTE;
-      const prefix = buildCredentialBytes(
-        issuer,
-        subject,
-        capabilities,
-        1,
-        now,
-        now + 7 * 24 * 3600,
-        labelBytes,
-        new Uint8Array(64),
-      );
-      const signature = new Uint8Array(
-        await crypto.subtle.sign(
-          { name: "Ed25519" },
-          owner.privateKey,
-          prefix.bytes.slice(0, prefix.prefixLen),
-        ),
-      );
-      const next = buildCredentialBytes(
-        issuer,
-        subject,
-        capabilities,
-        1,
-        now,
-        now + 7 * 24 * 3600,
-        labelBytes,
-        signature,
-      );
-      credentialRef.current = next;
-      setCredential(next);
-      setChecks(PENDING);
-      setPhase("authorized");
-      appendLog([
-        `$ popopx-provision authorize ${deviceIdRef.current}`,
-        `✓ PC credential · ${next.bytes.length} B · label ${next.labelBytes} B`,
-        "✓ Ed25519 signature over bytes [0, 97+N)",
-        "> ready for local verification",
-      ]);
-      return true;
-    } catch (error) {
+      if (supported === false) setPhase("unsupported");
       appendLog([`✗ ${error instanceof Error ? error.message : String(error)}`]);
-      return false;
     }
   };
 
-  const checkCredential = async (current: Credential): Promise<Checks> => {
+  const scan = async (): Promise<void> => {
+    const current = offerBytes.current;
+    const subject = devicePublic.current;
+    if (!current || !subject) return;
+    const deviceKey = await crypto.subtle.importKey("raw", subject, { name: "Ed25519" }, false, [
+      "verify",
+    ]);
+    const signatureOk = await verifyBytes(
+      deviceKey,
+      current.slice(OFFER_SIGNED),
+      concat(certifiedLabel(), current.slice(0, OFFER_SIGNED)),
+    );
+    const subjectOk = toHex(current.slice(1, 33)) === toHex(subject);
+    if (current[0] !== OFFER_MAGIC || current.length !== OFFER_LEN || !signatureOk || !subjectOk) {
+      appendLog(["✗ offer self-signature rejected", "→ wallet refuses the pairing request"]);
+      return;
+    }
+    setScanned(true);
+    setPhase("scanned");
+    appendLog([
+      "> wallet scanned popopx://pair?v=1",
+      "✓ 0xB8 self-signature verified",
+      "> owner reviewing scopes",
+    ]);
+  };
+
+  const toggleScope = (id: AuthScopeId) => {
+    if (confirmed || grant) return;
+    setScopes((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const confirmPermissions = () => {
+    if (selectedScopes.length === 0) return;
+    setConfirmed(true);
+    appendLog([
+      "> owner confirmed application scopes",
+      `✓ ${selectedScopes.join(", ")}`,
+      `✓ validity ${p.validity.find((item) => item.seconds === validitySeconds)?.label ?? ""}`,
+    ]);
+  };
+
+  const checkAuthorization = async (
+    record: GrantRecord,
+    currentCrl: CrlRecord | null,
+  ): Promise<Checks> => {
     const results: Checks = {
-      signature: "fail",
-      subject: "fail",
-      possession: "fail",
+      grant: "fail",
+      command: "pending",
+      credential: "fail",
+      binding: "fail",
       window: "fail",
+      revocation: "pass",
     };
     const issuer = ownerPublic.current;
     const subject = devicePublic.current;
-    const device = deviceKeys.current;
-    const currentOffer = offer.current;
-    if (!issuer || !subject || !device || !currentOffer) return results;
+    const currentOffer = offerBytes.current;
+    if (!issuer || !subject || !currentOffer) return results;
 
+    let ownerKey: CryptoKey | null = null;
     try {
-      const ownerKey = await crypto.subtle.importKey("raw", issuer, { name: "Ed25519" }, false, [
+      ownerKey = await crypto.subtle.importKey("raw", issuer, { name: "Ed25519" }, false, [
         "verify",
       ]);
-      results.signature = (await crypto.subtle.verify(
-        { name: "Ed25519" },
-        ownerKey,
-        current.bytes.slice(current.prefixLen),
-        current.bytes.slice(0, current.prefixLen),
-      ))
-        ? "pass"
-        : "fail";
     } catch {
-      results.signature = "fail";
+      return results;
     }
 
-    results.subject = toHex(current.bytes.slice(64, 96)) === toHex(subject) ? "pass" : "fail";
+    results.grant = (await verifyBytes(
+      ownerKey,
+      record.signature,
+      utf8(canonicalJson(record.grant)),
+    ))
+      ? "pass"
+      : "fail";
 
-    try {
-      const offerKey = await crypto.subtle.importKey("raw", subject, { name: "Ed25519" }, false, [
-        "verify",
-      ]);
-      const offerPrefix = currentOffer.slice(0, OFFER_SIGNED);
-      const offerOk = await crypto.subtle.verify(
-        { name: "Ed25519" },
-        offerKey,
-        currentOffer.slice(OFFER_SIGNED),
-        concat(signedLabel(), offerPrefix),
-      );
-      const offerSubject = toHex(currentOffer.slice(1, 33)) === toHex(subject);
-      results.possession = offerOk && offerSubject ? "pass" : "fail";
-    } catch {
-      results.possession = "fail";
-    }
+    const cred = record.credential;
+    const credSignature = await verifyBytes(
+      ownerKey,
+      cred.bytes.slice(cred.prefixLen),
+      cred.bytes.slice(0, cred.prefixLen),
+    );
+    const issuerOk = toHex(cred.bytes.slice(32, 64)) === toHex(issuer);
+    const subjectOk = toHex(cred.bytes.slice(64, 96)) === toHex(subject);
+    const capsOk = cred.capabilities === capMask(record.grant.scopes);
+    results.credential = credSignature && issuerOk && subjectOk && capsOk ? "pass" : "fail";
+
+    const deviceKey = await crypto.subtle.importKey("raw", subject, { name: "Ed25519" }, false, [
+      "verify",
+    ]);
+    const offerSignature = await verifyBytes(
+      deviceKey,
+      currentOffer.slice(OFFER_SIGNED),
+      concat(certifiedLabel(), currentOffer.slice(0, OFFER_SIGNED)),
+    );
+    const offerSubject = toHex(currentOffer.slice(1, 33)) === toHex(subject);
+    const offerMagic = currentOffer[0] === OFFER_MAGIC && currentOffer.length === OFFER_LEN;
+    results.binding = offerSignature && offerSubject && offerMagic ? "pass" : "fail";
 
     const now = Math.floor(Date.now() / 1000);
-    results.window =
-      now >= current.notBefore && (current.notAfter === 0 || now < current.notAfter)
-        ? "pass"
-        : "expired";
+    const grantWindow = now >= record.grant.iat && now < record.grant.exp;
+    const credWindow = now >= cred.notBefore && now < cred.notAfter;
+    results.window = grantWindow && credWindow ? "pass" : "expired";
+
+    if (!currentCrl) {
+      results.revocation = "pass";
+      return results;
+    }
+
+    const view = new DataView(currentCrl.bytes.buffer);
+    const magicOk =
+      currentCrl.bytes[0] === 0x50 &&
+      currentCrl.bytes[1] === 0x52 &&
+      currentCrl.bytes[2] === 1 &&
+      currentCrl.bytes[3] === 0;
+    const count = magicOk ? view.getUint32(20, true) : 0;
+    const prefixLen = 56 + count * 40;
+    const crlIssuerOk =
+      prefixLen <= currentCrl.bytes.length - 64 &&
+      toHex(currentCrl.bytes.slice(24, 56)) === toHex(issuer);
+    const crlSignatureOk = await verifyBytes(
+      ownerKey,
+      currentCrl.bytes.slice(prefixLen),
+      currentCrl.bytes.slice(0, prefixLen),
+    );
+    const issuedOk = now >= currentCrl.issuedAt;
+    let revoked = false;
+    for (let index = 0; index < count; index += 1) {
+      const offset = 56 + index * 40;
+      if (toHex(currentCrl.bytes.slice(offset, offset + 32)) !== toHex(subject)) continue;
+      const serial = Number(view.getBigUint64(offset + 32, true));
+      if (serial === 0 || serial === cred.serial) revoked = true;
+    }
+    results.revocation =
+      !magicOk || !crlIssuerOk || !crlSignatureOk || !issuedOk
+        ? "fail"
+        : revoked
+          ? "revoked"
+          : "pass";
     return results;
   };
 
-  const verifyNow = async (): Promise<void> => {
-    const current = credentialRef.current;
-    if (!current) return;
-    const results = await checkCredential(current);
-    setChecks(results);
-    const next: Phase =
-      results.window === "expired"
-        ? "expired"
-        : results.signature === "pass" && results.subject === "pass" && results.possession === "pass"
-          ? "verified"
-          : "tampered";
-    setPhase(next);
-    appendLog([
-      `$ popopx-provision verify ${deviceIdRef.current}`,
-      results.signature === "pass" ? "✓ issuer signature valid" : "✗ signature mismatch",
-      results.subject === "pass" ? "✓ subject key equals device" : "✗ subject key mismatch",
-      results.possession === "pass" ? "✓ 0xB8 offer binding valid" : "✗ offer binding failed",
-      results.window === "pass" ? "✓ inside validity window" : "✗ outside validity window",
-    ]);
-  };
-
-  const tamper = async (): Promise<void> => {
-    const current = credentialRef.current;
-    if (!current) return;
-    const mutated = tamperCaps(current);
-    credentialRef.current = mutated;
-    setCredential(mutated);
-    const results = await checkCredential(mutated);
-    setChecks(results);
-    setPhase("tampered");
-    appendLog([
-      "> flipping capability byte at offset 4",
-      "✗ signature no longer covers the credential",
-      "→ rejected before any session opens",
-    ]);
-  };
-
-  const expire = async (): Promise<void> => {
+  const signAuthorization = async (): Promise<void> => {
     const owner = ownerKeys.current;
     const issuer = ownerPublic.current;
     const subject = devicePublic.current;
-    const current = credentialRef.current;
-    if (!owner || !issuer || !subject || !current) return;
-    try {
-      const now = Math.floor(Date.now() / 1000);
-      const labelBytes = current.bytes.slice(97, 97 + current.labelBytes);
-      const prefix = buildCredentialBytes(
-        issuer,
-        subject,
-        current.capabilities,
-        current.serial,
-        now - 7200,
-        now - 60,
-        labelBytes,
-        new Uint8Array(64),
-      );
-      const signature = new Uint8Array(
-        await crypto.subtle.sign(
-          { name: "Ed25519" },
-          owner.privateKey,
-          prefix.bytes.slice(0, prefix.prefixLen),
-        ),
-      );
-      const next = buildCredentialBytes(
-        issuer,
-        subject,
-        current.capabilities,
-        current.serial,
-        now - 7200,
-        now - 60,
-        labelBytes,
-        signature,
-      );
-      credentialRef.current = next;
-      setCredential(next);
-      const results = await checkCredential(next);
-      setChecks(results);
-      setPhase("expired");
-      appendLog([
-        "$ popopx-provision expire --not-after now-60",
-        "✓ credential re-signed by the owner",
-        "✗ not_after is in the past · rejected offline",
-      ]);
-    } catch (error) {
-      appendLog([`✗ ${error instanceof Error ? error.message : String(error)}`]);
+    const id = deviceIdRef.current;
+    if (!owner || !issuer || !subject || !id || selectedScopes.length === 0) return;
+
+    const now = Math.floor(Date.now() / 1000);
+    const grantValue: AuthorizationGrant = {
+      alg: "Ed25519",
+      aud: id,
+      device: toB64Url(subject),
+      exp: now + validitySeconds,
+      iat: now,
+      iss: toB64Url(issuer),
+      scopes: selectedScopes,
+      serial: 1,
+      typ: "POPOPX_AUTHORIZATION",
+      v: 1,
+    };
+    const canonical = canonicalJson(grantValue);
+    const authSignature = await signBytes(owner.privateKey, utf8(canonical));
+    const caps = capMask(selectedScopes);
+    const labelBytes = utf8(deviceLabelValue).slice(0, CRED_MAX_LABEL);
+    const draft = buildCredentialBytes(
+      issuer,
+      subject,
+      caps,
+      1,
+      now,
+      now + validitySeconds,
+      labelBytes,
+      new Uint8Array(64),
+    );
+    const credSignature = await signBytes(owner.privateKey, draft.bytes.slice(0, draft.prefixLen));
+    const credential = buildCredentialBytes(
+      issuer,
+      subject,
+      caps,
+      1,
+      now,
+      now + validitySeconds,
+      labelBytes,
+      credSignature,
+    );
+    const record: GrantRecord = { grant: grantValue, signature: authSignature, credential };
+    signedGrant.current = record;
+    setGrant(record);
+    setCrl(null);
+    const results = await checkAuthorization(record, null);
+    setChecks({ ...results, command: "pending" });
+    setPhase("signed");
+    setCommandState("idle");
+    setTab("auth");
+    appendLog([
+      `$ wallet sign --typ POPOPX_AUTHORIZATION --alg Ed25519`,
+      `✓ RFC 8785 canonical JSON · ${utf8(canonical).length} B`,
+      `✓ Ed25519 signature · ${authSignature.length} B`,
+      `✓ PC credential · ${credential.bytes.length} B · caps 0x${caps.toString(16).padStart(2, "0")}`,
+      "> grant ready for offline enforcement",
+    ]);
+  };
+
+  const sendCommand = async (): Promise<void> => {
+    const record = grant;
+    const owner = ownerKeys.current;
+    const issuer = ownerPublic.current;
+    if (!record || !owner || !issuer) return;
+
+    const command = {
+      cmd: "setpoint",
+      device: record.grant.aud,
+      grant: record.grant.serial,
+      nonce: toB64Url(randomBytes(8)),
+      value: 21.5,
+    };
+    const commandBytes = utf8(canonicalJson(command));
+    const commandSignature = await signBytes(owner.privateKey, commandBytes);
+    const ownerKey = await crypto.subtle.importKey("raw", issuer, { name: "Ed25519" }, false, [
+      "verify",
+    ]);
+    const commandOk = await verifyBytes(ownerKey, commandSignature, commandBytes);
+    const auth = await checkAuthorization(record, crl);
+    const results: Checks = { ...auth, command: commandOk ? "pass" : "fail" };
+    setChecks(results);
+
+    const authorized =
+      commandOk &&
+      results.grant === "pass" &&
+      results.credential === "pass" &&
+      results.binding === "pass" &&
+      results.window === "pass" &&
+      results.revocation === "pass";
+
+    appendLog([
+      `$ popopx-ctrl --grant ${record.grant.serial} --setpoint 21.5`,
+      results.grant === "pass" ? "✓ grant signature valid" : "✗ grant signature rejected",
+      results.command === "pass" ? "✓ command signature valid" : "✗ command signature rejected",
+      results.credential === "pass" ? "✓ PC credential verified" : "✗ PC credential rejected",
+      results.binding === "pass" ? "✓ 0xB8 device binding valid" : "✗ device binding failed",
+      results.window === "pass" ? "✓ inside validity window" : "✗ outside validity window",
+      results.revocation === "pass"
+        ? "✓ CRL checked · not revoked"
+        : results.revocation === "revoked"
+          ? "✗ subject revoked by POPOPX_CRL"
+          : "✗ CRL verification failed",
+    ]);
+
+    if (authorized) {
+      setPhase("verified");
+      setCommandState("pass");
+      appendLog(["→ execute: setpoint = 21.5 °C"]);
+    } else if (results.revocation === "revoked") {
+      setPhase("revoked");
+      setCommandState("revoked");
+      appendLog(["→ command dropped before actuation"]);
+    } else {
+      setPhase(results.window === "expired" ? "expired" : "tampered");
+      setCommandState("tampered");
+      appendLog(["→ command dropped before actuation"]);
     }
   };
 
-  const reset = (): void => {
-    ownerKeys.current = null;
-    ownerPublic.current = null;
-    deviceKeys.current = null;
-    devicePublic.current = null;
-    offer.current = null;
-    credentialRef.current = null;
-    deviceIdRef.current = null;
-    setDeviceId(null);
-    setCredential(null);
-    setChecks(PENDING);
-    setQr(null);
-    setPhase(supported === false ? "unsupported" : "idle");
-    setLog([p.terminalIdle]);
+  const tamperGrant = async (): Promise<void> => {
+    const record = grant;
+    if (!record) return;
+    const mutated: GrantRecord = {
+      ...record,
+      grant: { ...record.grant, exp: record.grant.exp + 3600 },
+    };
+    setGrant(mutated);
+    const results = await checkAuthorization(mutated, crl);
+    setChecks({ ...results, command: "pending" });
+    setPhase("tampered");
+    setCommandState("tampered");
+    setTab("auth");
+    appendLog([
+      "> modifying grant exp without a new signature",
+      "✗ canonical JSON no longer matches the signature",
+      "→ device rejects the next command",
+    ]);
   };
 
-  const runAll = async (): Promise<void> => {
-    const generated = await generate();
-    if (!generated) return;
-    const signed = await sign();
-    if (!signed) return;
-    await verifyNow();
-  };
+  const revoke = async (): Promise<void> => {
+    const record = signedGrant.current;
+    const owner = ownerKeys.current;
+    const issuer = ownerPublic.current;
+    const subject = devicePublic.current;
+    if (!record || !owner || !issuer || !subject || crl) return;
 
-  const token = credential ? hexDump(credential.bytes) : null;
-  const hasCredential = Boolean(credential);
+    const now = Math.floor(Date.now() / 1000);
+    const epoch = 1;
+    const nextCrl = await buildCrl(issuer, subject, record.credential.serial, epoch, now, owner.privateKey);
+    signedGrant.current = record;
+    setGrant(record);
+    setCrl(nextCrl);
+    const results = await checkAuthorization(record, nextCrl);
+    setChecks({ ...results, command: "pending" });
+    setPhase("revoked");
+    setCommandState("revoked");
+    setTab("crl");
+    appendLog([
+      `$ wallet revoke --subject ${record.grant.aud} --serial ${record.credential.serial}`,
+      `✓ POPOPX_CRL · ${nextCrl.bytes.length} B · epoch ${epoch} · 1 entry`,
+      "✓ Ed25519 issuer signature",
+      "> CRL handed to the device over the local link",
+      "→ next command refused while offline",
+    ]);
+  };
 
   const statusTone: Record<Phase, { className: string; icon: ReactNode }> = {
     idle: {
       className: "border-white/10 bg-white/[0.03] text-white/55",
       icon: <Shield size={14} />,
     },
-    generated: {
+    offer: {
       className: "border-brand-400/30 bg-brand-500/[0.08] text-brand-200",
       icon: <Key size={14} />,
     },
-    authorized: {
+    scanned: {
+      className: "border-brand-400/30 bg-brand-500/[0.08] text-brand-200",
+      icon: <Fingerprint size={14} />,
+    },
+    signed: {
       className: "border-brand-400/30 bg-brand-500/[0.08] text-brand-200",
       icon: <CheckCircle size={14} />,
     },
@@ -535,7 +790,11 @@ export function ProvisioningDemo() {
     },
     expired: {
       className: "border-amber-soft/30 bg-amber-soft/[0.07] text-amber-soft",
-      icon: <AlertTriangle size={14} />,
+      icon: <Clock size={14} />,
+    },
+    revoked: {
+      className: "border-amber-soft/30 bg-amber-soft/[0.07] text-amber-soft",
+      icon: <Lock size={14} />,
     },
     unsupported: {
       className: "border-[#ff7a8a]/30 bg-[#ff7a8a]/[0.07] text-[#ff9aa6]",
@@ -546,7 +805,8 @@ export function ProvisioningDemo() {
   const checkIcon = (state: CheckState) => {
     if (state === "pass") return <CheckCircle size={14} className="text-signal-400/85" />;
     if (state === "fail") return <Close size={14} className="text-[#ff9aa6]" />;
-    if (state === "expired") return <AlertTriangle size={14} className="text-amber-soft" />;
+    if (state === "revoked") return <Lock size={14} className="text-amber-soft" />;
+    if (state === "expired") return <Clock size={14} className="text-amber-soft" />;
     return <span className="h-1.5 w-1.5 rounded-full bg-white/25" />;
   };
 
@@ -555,11 +815,56 @@ export function ProvisioningDemo() {
       ? "text-signal-300/85"
       : state === "fail"
         ? "text-[#ff9aa6]"
-        : state === "expired"
+        : state === "revoked" || state === "expired"
           ? "text-amber-soft"
           : "text-white/28";
 
   const tone = statusTone[phase];
+  const resultText =
+    commandState === "pass"
+      ? p.commandPass
+      : commandState === "tampered"
+        ? p.commandTampered
+        : commandState === "revoked"
+          ? p.commandRevoked
+          : commandState === "idle"
+            ? p.commandIdle
+            : p.commandWaiting;
+  const resultTone =
+    commandState === "pass"
+      ? "border-signal-500/25 bg-signal-500/[0.06] text-signal-200"
+      : commandState === "revoked"
+        ? "border-amber-soft/25 bg-amber-soft/[0.06] text-amber-soft"
+        : commandState === "tampered"
+          ? "border-[#ff7a8a]/25 bg-[#ff7a8a]/[0.06] text-[#ff9aa6]"
+          : "border-white/[0.08] bg-white/[0.02] text-white/42";
+
+  const formatExpiry = (seconds: number) =>
+    new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(seconds * 1000));
+
+  const authText = grant
+    ? `${JSON.stringify(grant.grant, null, 2)}\n\n// ${p.labels.signature} · Ed25519 · 64 B\n${toB64Url(grant.signature)}`
+    : null;
+  const credentialText = grant
+    ? `// PC credential · ${grant.credential.bytes.length} B · label ${grant.credential.labelBytes} B\n${hexDump(grant.credential.bytes)}`
+    : null;
+  const crlText = crl
+    ? `// POPOPX_CRL · epoch ${crl.epoch} · serial ${crl.serial} · ${crl.bytes.length} B\n${hexDump(crl.bytes)}`
+    : null;
+  const artifactText =
+    tab === "auth" ? authText : tab === "credential" ? credentialText : crlText;
+  const artifactLang = tab === "auth" ? "json" : "text";
+  const artifactBytes =
+    tab === "auth"
+      ? grant
+        ? utf8(authText ?? "").length
+        : null
+      : tab === "credential"
+        ? grant?.credential.bytes.length ?? null
+        : crl?.bytes.length ?? null;
 
   return (
     <div className="glass-panel overflow-hidden rounded-[28px]">
@@ -569,9 +874,7 @@ export function ProvisioningDemo() {
             <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-signal-400" />
             {p.badge}
           </span>
-          {supported === false ? (
-            <span className="chip !text-[9px] !text-[#ff9aa6]">Web Crypto · Ed25519</span>
-          ) : null}
+          <span className="chip !text-[9px] !text-white/35">Web Crypto · Ed25519 · RFC 8785</span>
         </div>
         <h3 className="mt-3 text-[24px] font-semibold tracking-[-0.02em] text-[#f4f4ff] sm:text-[28px]">
           {p.title}
@@ -585,10 +888,95 @@ export function ProvisioningDemo() {
         </div>
       ) : null}
 
-      <div className="grid gap-0 xl:grid-cols-[0.96fr_1.04fr]">
-        <div className="border-b border-white/[0.07] p-5 sm:p-7 xl:border-b-0 xl:border-r">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <div className="flex-1">
+      <div className="border-b border-white/[0.07] px-5 py-4 sm:px-7">
+        <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {p.steps.map((step, index) => {
+            const done = index < stepIndex;
+            const active = index === stepIndex;
+            return (
+              <li
+                key={step.id}
+                aria-current={active ? "step" : undefined}
+                className={`rounded-xl border px-3 py-2.5 ${
+                  active
+                    ? "border-brand-400/35 bg-brand-500/[0.09]"
+                    : done
+                      ? "border-signal-500/20 bg-signal-500/[0.035]"
+                      : "border-white/[0.07] bg-white/[0.015]"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border font-mono text-[8.5px] ${
+                      done
+                        ? "border-signal-500/30 bg-signal-500/10 text-signal-300"
+                        : active
+                          ? "border-brand-400/40 bg-brand-500/15 text-brand-200"
+                          : "border-white/12 text-white/30"
+                    }`}
+                  >
+                    {done ? <CheckCircle size={11} /> : `0${index + 1}`}
+                  </span>
+                  <span
+                    className={`min-w-0 text-[10.5px] font-medium leading-snug ${
+                      active ? "text-white/85" : done ? "text-white/58" : "text-white/32"
+                    }`}
+                  >
+                    {step.label}
+                  </span>
+                </div>
+                <div className="mt-1 pl-7 font-mono text-[8px] uppercase leading-snug tracking-[0.08em] text-white/25">
+                  {step.note}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
+      <div className="grid xl:grid-cols-[1.04fr_0.96fr]">
+        <div className="flex flex-col border-b border-white/[0.07] p-5 sm:p-7 xl:border-b-0 xl:border-r">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="grid h-8 w-8 place-items-center rounded-xl border border-brand-400/20 bg-brand-500/[0.08] text-brand-200">
+                <Cpu size={16} />
+              </span>
+              <div>
+                <div className="mono-label !text-[8.5px]">{p.mcuTitle}</div>
+                <div className="mt-0.5 font-mono text-[9px] text-white/32">
+                  {activeChip.label} · {activeChip.meta}
+                </div>
+              </div>
+            </div>
+            <span className="chip !px-2 !py-0.5 !text-[8.5px] !text-white/35">
+              {p.chipLabel}
+            </span>
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {p.chips.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={chip === item.id}
+                disabled={busy}
+                onClick={() => selectChip(item.id)}
+                className={`focus-ring rounded-xl border px-2.5 py-2 text-left transition ${
+                  chip === item.id
+                    ? "border-brand-400/35 bg-brand-500/[0.1] text-white"
+                    : "border-white/[0.07] bg-white/[0.02] text-white/48 hover:border-white/15 hover:text-white/75"
+                } disabled:cursor-not-allowed disabled:opacity-50`}
+              >
+                <span className="block text-[10.5px] font-medium">{item.label}</span>
+                <span className="mt-0.5 block truncate font-mono text-[7.5px] text-white/28">
+                  {item.meta}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
+            <div className="min-w-0 flex-1">
               <label className="mono-label block !text-[9px]" htmlFor="provision-label">
                 {p.deviceLabel}
               </label>
@@ -599,78 +987,19 @@ export function ProvisioningDemo() {
                 onValueChange={setLabel}
                 placeholder={p.devicePlaceholder}
                 maxLength={48}
-                disabled={busy}
+                disabled={busy || Boolean(grant)}
               />
             </div>
-            <div className="flex gap-2">
-              <Button
-                variant="filled"
-                size="md"
-                tint="#5856d6"
-                loading={busy}
-                disabled={supported !== true}
-                onClick={() => void withBusy(async () => { await generate(); })}
-              >
-                {deviceId ? p.regenerate : p.generate}
-              </Button>
-              <Button
-                variant="glass"
-                size="md"
-                disabled={supported !== true}
-                onClick={() =>
-                  void withBusy(async () => {
-                    reset();
-                    await runAll();
-                  })
-                }
-              >
-                {p.runAll}
-              </Button>
-            </div>
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center gap-2">
             <Button
-              variant="glass"
-              size="sm"
-              disabled={busy || phase !== "generated"}
-              onClick={() => void withBusy(async () => { await sign(); })}
+              variant="filled"
+              size="md"
+              tint="#5856d6"
+              loading={busy}
+              disabled={supported !== true}
+              onClick={() => void withBusy(generate)}
             >
-              {p.sign}
+              {deviceId ? p.regenerate : p.generate}
             </Button>
-            <Button
-              variant="glass"
-              size="sm"
-              disabled={busy || !hasCredential || phase === "tampered" || phase === "expired"}
-              onClick={() => void withBusy(verifyNow)}
-            >
-              {p.verify}
-            </Button>
-            <Button
-              variant="glass"
-              size="sm"
-              disabled={busy || !hasCredential || phase === "tampered" || phase === "expired"}
-              onClick={() => void withBusy(tamper)}
-            >
-              {p.tamper}
-            </Button>
-            <Button
-              variant="glass"
-              size="sm"
-              disabled={busy || !hasCredential || phase === "tampered" || phase === "expired"}
-              onClick={() => void withBusy(expire)}
-            >
-              {p.expire}
-            </Button>
-            <Button
-              variant="glass"
-              size="sm"
-              disabled={busy || phase === "idle" || phase === "unsupported"}
-              onClick={reset}
-            >
-              {p.reset}
-            </Button>
-            {busy ? <Spinner size="sm" /> : null}
           </div>
 
           <div className={`mt-4 flex items-center gap-2.5 rounded-xl border px-3.5 py-3 ${tone.className}`}>
@@ -682,87 +1011,62 @@ export function ProvisioningDemo() {
           </div>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-[150px_1fr]">
-            <div className="flex min-h-[168px] flex-col items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3">
-              <div className="mono-label mb-2 !text-[8.5px]">{p.qrTitle}</div>
+            <div className="flex min-h-[176px] flex-col items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3">
+              <div className="mono-label mb-2 !text-[8.5px]">{p.offerTitle}</div>
               {qr ? (
                 <img
                   src={qr}
-                  alt={p.qrTitle}
+                  alt={p.offerTitle}
                   width={132}
                   height={132}
                   className="h-[132px] w-[132px] rounded-lg bg-white p-1.5"
                 />
               ) : (
                 <div className="grid h-[132px] w-[132px] place-items-center rounded-lg border border-dashed border-white/12 p-3 text-center text-[9.5px] leading-snug text-white/28">
-                  {supported === null ? <Spinner size="sm" /> : p.qrWaiting}
+                  {supported === null ? <Spinner size="sm" /> : p.offerWaiting}
                 </div>
               )}
             </div>
             <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="mono-label !text-[8.5px]">{p.checksTitle}</div>
-                {deviceId ? (
-                  <span className="max-w-[150px] truncate font-mono text-[8.5px] text-white/35">
-                    {deviceId}
-                  </span>
-                ) : null}
-              </div>
-              <ul className="mt-2 space-y-1.5">
-                {(Object.keys(p.checks) as CheckName[]).map((name) => {
-                  const state = checks[name];
-                  return (
-                    <li
-                      key={name}
-                      className="flex items-center gap-2 rounded-lg border border-white/[0.055] bg-white/[0.02] px-2.5 py-1.5"
-                    >
-                      {checkIcon(state)}
-                      <span className="min-w-0 flex-1 truncate text-[10.5px] text-white/55">
-                        {p.checks[name]}
-                      </span>
-                      <span
-                        className={`shrink-0 font-mono text-[8.5px] uppercase tracking-[0.1em] ${checkTone(state)}`}
-                      >
-                        {p.checkState[state]}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-              <p className="mt-2 text-[9px] leading-snug text-white/24">{p.qrHint}</p>
+              {offer && deviceId ? (
+                <div className="space-y-2.5">
+                  <div>
+                    <div className="mono-label !text-[8px]">{p.labels.deviceId}</div>
+                    <div className="mt-0.5 font-mono text-[10px] text-white/68">{deviceId}</div>
+                  </div>
+                  <div>
+                    <div className="mono-label !text-[8px]">{p.labels.publicKey}</div>
+                    <div className="mt-0.5 break-all font-mono text-[9px] leading-relaxed text-white/48">
+                      {toB64Url(offer.publicKey)}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[9.5px] text-signal-300/80">
+                    <CheckCircle size={12} />
+                    {p.offerVerified}
+                  </div>
+                  <div className="flex gap-2 font-mono text-[8px] uppercase tracking-[0.08em] text-white/28">
+                    <span>MAGIC 0xB8</span>
+                    <span>·</span>
+                    <span>{OFFER_LEN} B</span>
+                    <span>·</span>
+                    <span>ED25519</span>
+                  </div>
+                  <p className="text-[9px] leading-snug text-white/24">{p.offerHint}</p>
+                </div>
+              ) : (
+                <div className="grid h-full min-h-[132px] place-items-center text-center">
+                  <div>
+                    <Key size={22} className="mx-auto text-white/15" />
+                    <p className="mt-2 max-w-[220px] text-[10px] leading-snug text-white/26">
+                      {p.offerWaiting}
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
-          {credential ? (
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2">
-                <div className="mono-label !text-[8px]">PC</div>
-                <div className="mt-1 font-mono text-[10px] text-white/62">
-                  {credential.bytes.length} B · label {credential.labelBytes} B
-                </div>
-              </div>
-              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2">
-                <div className="mono-label !text-[8px]">window</div>
-                <div className="mt-1 font-mono text-[10px] text-white/62">
-                  {credential.notAfter - credential.notBefore} s
-                </div>
-              </div>
-            </div>
-          ) : null}
-
-          {credential ? (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5">
-              <span className="mono-label mr-1 !text-[8.5px]">{p.scopesLabel}</span>
-              {CAP_LABELS.filter((cap) => credential.capabilities & cap.bit).map((cap) => (
-                <span key={cap.bit} className="chip !px-2 !py-0.5 !text-[8.5px] !text-brand-200/70">
-                  {cap.name}
-                </span>
-              ))}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="flex min-w-0 flex-col p-5 sm:p-7">
-          <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#05060c]">
+          <div className="mt-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#05060c]">
             <div className="flex items-center gap-2 border-b border-white/[0.07] px-3 py-2">
               <span className="h-2 w-2 rounded-full bg-[#ff6b6b]/60" />
               <span className="h-2 w-2 rounded-full bg-[#f5c97a]/60" />
@@ -774,7 +1078,7 @@ export function ProvisioningDemo() {
             </div>
             <div
               ref={terminal}
-              className="code-scroll max-h-[210px] min-h-[160px] overflow-auto p-3 font-mono text-[10px] leading-[1.7]"
+              className="code-scroll min-h-[150px] flex-1 overflow-auto p-3 font-mono text-[10px] leading-[1.7]"
             >
               {log.map((line, index) => {
                 const toneClass = line.startsWith("✓")
@@ -785,38 +1089,375 @@ export function ProvisioningDemo() {
                       ? "text-brand-200"
                       : line.startsWith(">")
                         ? "text-white/32"
-                        : "text-white/55";
+                        : line.startsWith("→")
+                          ? "text-brand-300/75"
+                          : "text-white/55";
                 return (
-                  <div key={index} className={`break-all whitespace-pre-wrap ${toneClass}`}>
-                    {line}
+                  <div key={index} className="break-all whitespace-pre-wrap">
+                    <span className={toneClass}>{line}</span>
                   </div>
                 );
               })}
               <span className="inline-block h-3 w-1.5 animate-pulse bg-brand-300/70 align-middle" />
             </div>
           </div>
+        </div>
 
-          <div className="mt-3 flex min-h-0 flex-1 flex-col">
-            {token ? (
-              <>
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="mono-label !text-[8.5px]">{p.viewRaw}</span>
-                  <CopyButton text={token} label={p.copyToken} compact />
+        <div className="flex min-w-0 flex-col p-5 sm:p-7">
+          <div className="overflow-hidden rounded-[24px] border border-white/[0.09] bg-[#080912] shadow-[0_30px_80px_-50px_rgba(0,0,0,0.9)]">
+            <div className="flex items-center gap-2.5 border-b border-white/[0.07] bg-white/[0.025] px-4 py-3">
+              <span className="grid h-9 w-9 place-items-center rounded-2xl border border-brand-400/25 bg-brand-500/[0.12] text-brand-200">
+                <Phone size={16} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[11.5px] font-medium text-white/85">{p.walletTitle}</div>
+                <div className="truncate text-[8.5px] text-white/32">{p.walletSubtitle}</div>
+              </div>
+              <span className="shrink-0 rounded-full border border-signal-500/20 bg-signal-500/[0.06] px-2 py-0.5 font-mono text-[7.5px] uppercase tracking-[0.1em] text-signal-300/70">
+                {p.walletStatus}
+              </span>
+            </div>
+
+            <div className="p-4 sm:p-5">
+              {!offer ? (
+                <div className="grid min-h-[430px] place-items-center rounded-2xl border border-dashed border-white/[0.09] p-6 text-center">
+                  <div>
+                    <Fingerprint size={26} className="mx-auto text-white/15" />
+                    <p className="mt-2 max-w-[240px] text-[11px] leading-relaxed text-white/28">
+                      {p.scanHint}
+                    </p>
+                  </div>
                 </div>
-                <CodeBlock
-                  code={token}
-                  lang="text"
-                  title={`${p.tokenTitle} · ${credential?.bytes.length} B`}
-                  maxHeight="16rem"
-                  showCopy={false}
-                  className="flex-1"
-                />
-              </>
+              ) : !scanned ? (
+                <div className="grid min-h-[430px] place-items-center rounded-2xl border border-dashed border-brand-400/20 bg-brand-500/[0.025] p-6 text-center">
+                  <div className="max-w-[280px]">
+                    <span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl border border-brand-400/25 bg-brand-500/[0.08] text-brand-200">
+                      <Fingerprint size={28} />
+                    </span>
+                    <p className="mt-3 text-[13px] font-medium text-white/85">{p.scanTitle}</p>
+                    <p className="mt-1.5 text-[10px] leading-relaxed text-white/35">{p.scanHint}</p>
+                    <Button
+                      className="mt-4"
+                      variant="filled"
+                      size="md"
+                      tint="#5856d6"
+                      loading={busy}
+                      disabled={supported !== true}
+                      onClick={() => void withBusy(scan)}
+                    >
+                      {p.scan}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3.5">
+                    <div className="flex items-center gap-2">
+                      <Shield size={13} className="text-brand-300/80" />
+                      <span className="mono-label !text-[8.5px]">{p.requestTitle}</span>
+                      <span className="ml-auto rounded-full border border-signal-500/20 bg-signal-500/[0.06] px-2 py-0.5 font-mono text-[7.5px] uppercase tracking-[0.08em] text-signal-300/70">
+                        0xB8 ✓
+                      </span>
+                    </div>
+                    <div className="mt-2 font-mono text-[10px] text-white/60">{deviceId}</div>
+                    <div className="mt-0.5 text-[9.5px] text-white/30">
+                      {activeChip.label} · {p.requestLine}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div className="mono-label !text-[8.5px]">{p.permissionsTitle}</div>
+                      <span className="font-mono text-[8px] text-white/24">
+                        {selectedScopes.length}/{p.scopes.length}
+                      </span>
+                    </div>
+                    <div className="mt-2 space-y-1.5">
+                      {p.scopes.map((scope) => {
+                        const checked = scopes[scope.id];
+                        return (
+                          <label
+                            key={scope.id}
+                            className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 transition ${
+                              checked
+                                ? "border-brand-400/25 bg-brand-500/[0.055]"
+                                : "border-white/[0.07] bg-white/[0.015]"
+                            } ${confirmed || grant ? "cursor-not-allowed opacity-80" : "hover:border-white/15"}`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={busy || confirmed || Boolean(grant)}
+                              onChange={() => toggleScope(scope.id)}
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#6f6cf0]"
+                            />
+                            <span className="min-w-0">
+                              <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <code className="font-mono text-[9px] text-brand-200/85">{scope.id}</code>
+                                <span className="text-[10px] font-medium text-white/68">{scope.label}</span>
+                              </span>
+                              <span className="mt-0.5 block text-[9px] leading-snug text-white/32">
+                                {scope.description}
+                              </span>
+                              <span className="mt-1 inline-block rounded border border-white/[0.07] bg-white/[0.025] px-1.5 py-0.5 font-mono text-[7.5px] uppercase tracking-[0.06em] text-white/28">
+                                {scope.pecs}
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-2 text-[8.5px] leading-snug text-white/22">{p.permissionsHint}</p>
+                  </div>
+
+                  <div>
+                    <div className="mono-label !text-[8.5px]">{p.validityLabel}</div>
+                    <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                      {p.validity.map((option) => (
+                        <button
+                          key={option.seconds}
+                          type="button"
+                          aria-pressed={validitySeconds === option.seconds}
+                          disabled={busy || confirmed || Boolean(grant)}
+                          onClick={() => {
+                            if (!confirmed && !grant) setValiditySeconds(option.seconds);
+                          }}
+                          className={`focus-ring rounded-lg border px-2 py-1.5 font-mono text-[9px] transition ${
+                            validitySeconds === option.seconds
+                              ? "border-brand-400/35 bg-brand-500/[0.1] text-brand-200"
+                              : "border-white/[0.07] bg-white/[0.02] text-white/38 hover:border-white/15"
+                          } disabled:cursor-not-allowed disabled:opacity-60`}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {grant ? (
+                    <div className="rounded-2xl border border-signal-500/25 bg-signal-500/[0.045] p-3.5">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle size={14} className="text-signal-300" />
+                        <span className="text-[11.5px] font-medium text-signal-200">{p.signed}</span>
+                      </div>
+                      <p className="mt-1.5 text-[9px] leading-relaxed text-white/35">{p.signedHint}</p>
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {grant.grant.scopes.map((scope) => (
+                          <span
+                            key={scope}
+                            className="rounded-full border border-brand-400/20 bg-brand-500/[0.07] px-2 py-0.5 font-mono text-[8px] text-brand-200/80"
+                          >
+                            {scope}
+                          </span>
+                        ))}
+                      </div>
+                      <dl className="mt-2.5 grid grid-cols-2 gap-2 text-[8.5px]">
+                        <div>
+                          <dt className="font-mono uppercase tracking-[0.08em] text-white/25">
+                            {p.labels.serial}
+                          </dt>
+                          <dd className="mt-0.5 font-mono text-white/55">{grant.grant.serial}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-mono uppercase tracking-[0.08em] text-white/25">
+                            {p.labels.expires}
+                          </dt>
+                          <dd className="mt-0.5 font-mono text-white/55">{formatExpiry(grant.grant.exp)}</dd>
+                        </div>
+                      </dl>
+                      <div className="mt-2 break-all rounded-lg border border-white/[0.06] bg-black/20 px-2 py-1.5 font-mono text-[8px] leading-relaxed text-white/35">
+                        {p.labels.signature} · {shot(grant.signature, 34)}
+                      </div>
+                      <Button
+                        className="mt-3 w-full"
+                        variant="glass"
+                        size="sm"
+                        disabled={busy || Boolean(crl)}
+                        onClick={() => void withBusy(revoke)}
+                      >
+                        {crl ? p.revoked : p.revoke}
+                      </Button>
+                      <p className="mt-1.5 text-[8.5px] leading-snug text-white/24">{p.revokeHint}</p>
+                    </div>
+                  ) : confirmed ? (
+                    <div className="rounded-2xl border border-brand-400/25 bg-brand-500/[0.05] p-3.5">
+                      <div className="flex items-center gap-2 text-[10.5px] text-brand-200">
+                        <Key size={13} />
+                        {p.confirmHint}
+                      </div>
+                      <Button
+                        className="mt-3 w-full"
+                        variant="filled"
+                        size="md"
+                        tint="#5856d6"
+                        loading={busy}
+                        onClick={() => void withBusy(signAuthorization)}
+                      >
+                        {p.sign}
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      className="w-full"
+                      variant="filled"
+                      size="md"
+                      tint="#5856d6"
+                      disabled={busy || selectedScopes.length === 0}
+                      onClick={confirmPermissions}
+                    >
+                      {p.confirm}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-2.5 py-2">
+              <div className="mono-label !text-[7.5px]">{p.labels.offer}</div>
+              <div className="mt-0.5 font-mono text-[9.5px] text-white/62">
+                {offer ? `${OFFER_LEN} B` : "—"}
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-2.5 py-2">
+              <div className="mono-label !text-[7.5px]">{p.labels.credential}</div>
+              <div className="mt-0.5 font-mono text-[9.5px] text-white/62">
+                {grant ? `${grant.credential.bytes.length} B` : "—"}
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-2.5 py-2">
+              <div className="mono-label !text-[7.5px]">{p.labels.crl}</div>
+              <div className="mt-0.5 font-mono text-[9.5px] text-white/62">
+                {crl ? `${crl.bytes.length} B` : "—"}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="border-t border-white/[0.07] p-5 sm:p-7">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-3xl">
+            <div className="eyebrow">
+              <span className="inline-block h-px w-8 bg-gradient-to-r from-brand-400/80 to-transparent" />
+              STEP 04
+            </div>
+            <h4 className="mt-2 text-[18px] font-semibold tracking-[-0.01em] text-[#f2f2fc]">
+              {p.enforcementTitle}
+            </h4>
+            <p className="mt-1.5 text-[10.5px] leading-relaxed text-white/32">{p.enforcementHint}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="filled"
+              size="sm"
+              tint="#2f9e73"
+              disabled={!grant || busy}
+              onClick={() => void withBusy(sendCommand)}
+            >
+              {p.commandSend}
+            </Button>
+            <Button
+              variant="glass"
+              size="sm"
+              disabled={!grant || busy || Boolean(crl) || phase === "tampered"}
+              onClick={() => void withBusy(tamperGrant)}
+            >
+              {p.commandTamper}
+            </Button>
+            <Button
+              variant="glass"
+              size="sm"
+              disabled={busy || (!offer && phase !== "unsupported")}
+              onClick={resetState}
+            >
+              {p.reset}
+            </Button>
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <div className="mono-label !text-[8.5px]">{p.checksTitle}</div>
+          <div className="mt-2 grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
+            {(Object.keys(p.checks) as CheckName[]).map((name) => {
+              const state = checks[name];
+              return (
+                <div
+                  key={name}
+                  className="flex items-center gap-2 rounded-lg border border-white/[0.055] bg-white/[0.02] px-2.5 py-2"
+                >
+                  {checkIcon(state)}
+                  <span className="min-w-0 flex-1 text-[10px] leading-snug text-white/52">
+                    {p.checks[name]}
+                  </span>
+                  <span
+                    className={`shrink-0 font-mono text-[8px] uppercase tracking-[0.1em] ${checkTone(state)}`}
+                  >
+                    {p.checkState[state]}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className={`mt-3 flex items-center gap-2.5 rounded-xl border px-3.5 py-3 ${resultTone}`}>
+          {commandState === "pass" ? (
+            <CheckCircle size={15} />
+          ) : commandState === "tampered" ? (
+            <AlertTriangle size={15} />
+          ) : commandState === "revoked" ? (
+            <Lock size={15} />
+          ) : (
+            <Info size={15} />
+          )}
+          <span className="text-[11px] font-medium">{resultText}</span>
+          {busy ? <Spinner size="sm" className="ml-auto" /> : null}
+        </div>
+
+        <div className="mt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="mono-label !text-[8.5px]">{p.artifactsTitle}</div>
+            {artifactText ? <CopyButton text={artifactText} label={p.copy} compact /> : null}
+          </div>
+          <div role="tablist" aria-label={p.artifactsTitle} className="mt-2 flex flex-wrap gap-1.5">
+            {(Object.keys(p.artifactTabs) as ArtifactTabId[]).map((id) => {
+              const selected = tab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setTab(id)}
+                  className={`focus-ring rounded-full border px-2.5 py-1 font-mono text-[8.5px] transition ${
+                    selected
+                      ? "border-brand-400/30 bg-brand-500/[0.1] text-brand-200"
+                      : "border-white/[0.08] bg-white/[0.02] text-white/35 hover:border-white/15 hover:text-white/65"
+                  }`}
+                >
+                  {p.artifactTabs[id]}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-2">
+            {artifactText ? (
+              <CodeBlock
+                code={artifactText}
+                lang={artifactLang}
+                title={`${p.artifactTabs[tab]}${artifactBytes ? ` · ${artifactBytes} B` : ""}`}
+                maxHeight="17rem"
+                showCopy={false}
+              />
             ) : (
-              <div className="grid flex-1 place-items-center rounded-2xl border border-dashed border-white/[0.09] p-6 text-center">
+              <div className="grid min-h-[140px] place-items-center rounded-2xl border border-dashed border-white/[0.09] p-5 text-center">
                 <div>
-                  <Key size={22} className="mx-auto text-white/15" />
-                  <p className="mt-2 text-[11px] text-white/26">{p.tokenWaiting}</p>
+                  <Network size={20} className="mx-auto text-white/15" />
+                  <p className="mt-2 max-w-xs text-[10px] leading-relaxed text-white/26">
+                    {p.artifactWaiting[tab]}
+                  </p>
                 </div>
               </div>
             )}

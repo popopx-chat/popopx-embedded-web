@@ -14,6 +14,7 @@ import {
 
 const SECTION_IDS: SectionId[] = [
   "overview",
+  "value",
   "capabilities",
   "pecs",
   "trust",
@@ -75,7 +76,7 @@ function EcosystemMenu({ onNavigate }: { onNavigate?: () => void }) {
   }, [open]);
 
   return (
-    <div className="relative hidden md:block" ref={root}>
+    <div className="relative hidden xl:block" ref={root}>
       <button
         type="button"
         aria-haspopup="menu"
@@ -194,7 +195,7 @@ export function Navbar() {
 
           <nav
             aria-label="Primary"
-            className="ml-2 hidden items-center gap-0.5 lg:flex"
+            className="ml-1 hidden items-center gap-0 xl:flex xl:ml-2"
           >
             {t.nav.links.map((link) => {
               const current = active === link.id;
@@ -207,7 +208,7 @@ export function Navbar() {
                     go(link.id);
                   }}
                   aria-current={current ? "true" : undefined}
-                  className={`focus-ring relative rounded-full px-3 py-2 text-[13px] font-medium transition ${
+                  className={`focus-ring relative whitespace-nowrap rounded-full px-2.5 py-2 text-[12.5px] font-medium transition xl:px-3 xl:text-[13px] ${
                     current
                       ? "bg-white/[0.065] text-white"
                       : "text-white/58 hover:bg-white/[0.04] hover:text-white/90"
@@ -230,7 +231,7 @@ export function Navbar() {
               rel="noreferrer noopener"
               aria-label="GitHub repository"
               title={t.nav.github}
-              className="focus-ring hidden h-9 w-9 place-items-center rounded-full text-white/55 transition hover:bg-white/[0.065] hover:text-white sm:grid"
+              className="focus-ring hidden h-9 w-9 place-items-center rounded-full text-white/55 transition hover:bg-white/[0.065] hover:text-white 2xl:grid"
             >
               <Github size={18} />
             </a>
@@ -244,14 +245,15 @@ export function Navbar() {
                 { value: "zh", label: t.nav.languageOptions.zh },
               ]}
             />
-            <Button
-              variant="glass"
-              size="md"
-              icon={<MenuIcon size={18} />}
-              aria-label={t.nav.openMenu}
-              onClick={() => setMenuOpen(true)}
-              className="lg:hidden"
-            />
+            <span className="xl:hidden">
+              <Button
+                variant="glass"
+                size="md"
+                icon={<MenuIcon size={18} />}
+                aria-label={t.nav.openMenu}
+                onClick={() => setMenuOpen(true)}
+              />
+            </span>
           </div>
         </div>
       </header>
