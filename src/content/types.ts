@@ -2,6 +2,7 @@ export type Locale = "en" | "zh";
 
 export type SectionId =
   | "overview"
+  | "releases"
   | "how"
   | "usecases"
   | "scenarios"
@@ -11,6 +12,7 @@ export type SectionId =
   | "trust"
   | "examples"
   | "quickstart"
+  | "matrix"
   | "docs";
 
 export type CodeLang =
@@ -307,6 +309,63 @@ export interface ComparisonCopy {
   moreLabel: string;
 }
 
+export interface ReleasesCopy {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  release: { label: string; note: string };
+  source: { label: string; note: string };
+  budget: { label: string; note: string };
+  manifestLabel: string;
+  manifestNote: string;
+  coverageLabel: string;
+  coverageNote: string;
+  ciTitle: string;
+  ciLead: string;
+  ciJobs: { name: string; detail: string }[];
+  runsTitle: string;
+  runsNote: string;
+  hostTitle: string;
+  hostNote: string;
+  budgetsTitle: string;
+  gateTitle: string;
+  gateNote: string;
+  gateCommand: string;
+  gateChecks: string[];
+  viewRun: string;
+  footnote: string;
+}
+
+export type MatrixStatusId =
+  | "compile"
+  | "host"
+  | "hostPartial"
+  | "none"
+  | "pending"
+  | "longRun";
+
+export interface MatrixCopy {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  columns: { board: string; compile: string; host: string; phone: string; longrun: string };
+  statuses: Record<MatrixStatusId, string>;
+  boardNoteLabel: string;
+  combosTitle: string;
+  combosLead: string;
+  lanes: Record<string, string>;
+  levelChip: Record<string, string>;
+  levelsTitle: string;
+  levelsLead: string;
+  stressTitle: string;
+  stressLead: string;
+  hardwareRunsLabel: string;
+  hardwareRunsValue: string;
+  hostStressLabel: string;
+  hostStressValue: string;
+  footnote: string;
+}
+
 export interface TierCopy {
   id: "core" | "router";
   name: string;
@@ -457,7 +516,8 @@ export interface GuideCopy {
 
 export type AuthScopeId = "sensor.read" | "gpio.control" | "d2d.relay" | "ota.verify";
 export type DemoChipId = "esp32s3" | "stm32h5" | "nrf52840" | "linux";
-export type DemoStepId = "offer" | "scan" | "sign" | "enforce";
+export type DemoStepId = "offer" | "scan" | "sign" | "deliver" | "session" | "enforce";
+export type AuthStateId = "idle" | "received" | "verifying" | "stored" | "applied" | "failed";
 export type DemoStepTagId = "web-crypto" | "pecs-bytes" | "simulated-transport" | "hardware-required";
 export type ArtifactTabId = "auth" | "credential" | "crl";
 
@@ -517,6 +577,18 @@ export interface ProvisioningCopy {
   sign: string;
   signed: string;
   signedHint: string;
+  deliver: string;
+  delivered: string;
+  authLocked: string;
+  authMailboxTitle: string;
+  authMailboxHint: string;
+  authReadLabel: string;
+  authStates: Record<AuthStateId, string>;
+  sessionTitle: string;
+  sessionHint: string;
+  startSession: string;
+  sessionOpen: string;
+  sessionLocked: string;
   revoke: string;
   revoked: string;
   revokeHint: string;
@@ -841,6 +913,8 @@ export interface SiteContent {
   value: ValueCopy;
   capabilities: CapabilitiesCopy;
   comparison: ComparisonCopy;
+  releases: ReleasesCopy;
+  matrix: MatrixCopy;
   pecs: PecsCopy;
   trust: TrustCopy;
   examples: ExamplesCopy;

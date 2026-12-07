@@ -4,6 +4,7 @@ import { useSite } from "../i18n";
 import type {
   ArtifactTabId,
   AuthScopeId,
+  AuthStateId,
   DemoChipId,
   DemoStepTagId,
   DisclosureGroupId,
@@ -87,6 +88,10 @@ const STEP_TAG_TONES: Record<
   },
 };
 type Bytes = Uint8Array<ArrayBuffer>;
+
+const AUTH_SEQUENCE: AuthStateId[] = ["idle", "received", "verifying", "stored", "applied"];
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const OFFER_LEN = 121;
 const OFFER_SIGNED = 57;
@@ -361,6 +366,9 @@ export function ProvisioningDemo() {
   const [validitySeconds, setValiditySeconds] = useState(p.validity[2].seconds);
   const [grant, setGrant] = useState<GrantRecord | null>(null);
   const [crl, setCrl] = useState<CrlRecord | null>(null);
+  const [authState, setAuthState] = useState<AuthStateId>("idle");
+  const [delivered, setDelivered] = useState(false);
+  const [sessionOpen, setSessionOpen] = useState(false);
   const [checks, setChecks] = useState<Checks>(PENDING);
   const [commandState, setCommandState] = useState<CommandState>("waiting");
   const [log, setLog] = useState<string[]>([p.terminalIdle]);
@@ -416,7 +424,19 @@ export function ProvisioningDemo() {
   const activeChip = p.chips.find((item) => item.id === chip) ?? p.chips[0];
   const deviceLabelValue = label.trim() || `${activeChip.label} node`;
   const selectedScopes = p.scopes.filter((scope) => scopes[scope.id]).map((scope) => scope.id);
-  const stepIndex = !offer ? 0 : !scanned ? 1 : !confirmed ? 1 : !grant ? 2 : 3;
+  const stepIndex = !offer
+    ? 0
+    : !scanned
+      ? 1
+      : !confirmed
+        ? 1
+        : !grant
+          ? 2
+          : !delivered
+            ? 3
+            : !sessionOpen
+              ? 4
+              : 5;
 
   const resetState = () => {
     ownerKeys.current = null;
@@ -432,6 +452,9 @@ export function ProvisioningDemo() {
     setConfirmed(false);
     setGrant(null);
     setCrl(null);
+    setAuthState("idle");
+    setDelivered(false);
+    setSessionOpen(false);
     setChecks(PENDING);
     setCommandState("waiting");
     setTab("auth");
@@ -484,6 +507,9 @@ export function ProvisioningDemo() {
       setConfirmed(false);
       setGrant(null);
       setCrl(null);
+      setAuthState("idle");
+      setDelivered(false);
+      setSessionOpen(false);
       setChecks(PENDING);
       setCommandState("waiting");
       setTab("auth");
@@ -714,6 +740,80 @@ export function ProvisioningDemo() {
     ]);
   };
 
+  const deliverCredential = async (): Promise<void> => {
+    const record = grant;
+    const issuer = ownerPublic.current;
+    const subject = devicePublic.current;
+    if (!record || !issuer || !subject || delivered) return;
+    const cred = record.credential;
+
+    setAuthState("received");
+    appendLog([
+      "> GATT write · Auth 0005 · simulated link (MTU 247)",
+      `→ PC credential ${cred.bytes.length} B queued`,
+      '→ Auth read · state 1 · "awaiting credential"',
+    ]);
+    await sleep(320);
+
+    setAuthState("verifying");
+    appendLog(["→ Auth state 2 · VERIFYING · decode, subject, caps, signature"]);
+    await sleep(320);
+
+    const ownerKey = await crypto.subtle.importKey("raw", issuer, { name: "Ed25519" }, false, [
+      "verify",
+    ]);
+    const sigOk = await verifyBytes(
+      ownerKey,
+      cred.bytes.slice(cred.prefixLen),
+      cred.bytes.slice(0, cred.prefixLen),
+    );
+    const issuerOk = toHex(cred.bytes.slice(32, 64)) === toHex(issuer);
+    const subjectOk = toHex(cred.bytes.slice(64, 96)) === toHex(subject);
+    const capsOk = cred.capabilities === capMask(record.grant.scopes);
+    const now = Math.floor(Date.now() / 1000);
+    const windowOk = now >= cred.notBefore && now < cred.notAfter;
+
+    if (!(sigOk && issuerOk && subjectOk && capsOk && windowOk)) {
+      setAuthState("failed");
+      setPhase("tampered");
+      appendLog([
+        "✗ Auth state 5 · FAILED",
+        "✗ credential rejected — previous credential and live handle untouched",
+      ]);
+      return;
+    }
+
+    setAuthState("stored");
+    appendLog(['✓ Auth state 3 · STORED · "credential stored"']);
+    await sleep(320);
+
+    setAuthState("applied");
+    setDelivered(true);
+    appendLog([
+      '✓ Auth state 4 · APPLIED · "credential stored"',
+      "→ PECS handle reinitialised with the new credential",
+      "> ready to open a session",
+    ]);
+  };
+
+  const startSession = async (): Promise<void> => {
+    if (!delivered || sessionOpen) return;
+    appendLog([
+      "> GATT link up · simulated transport",
+      "→ m1 · 32 B (e)",
+      "← m2 · 80 B (e, ee, s, es)",
+      "→ m3 · 48 B (s, se; empty payload)",
+      "→ 97-byte identity binds per profile layout (not computed here)",
+    ]);
+    await sleep(420);
+    setSessionOpen(true);
+    setPhase("signed");
+    appendLog([
+      "> session ACTIVE (simulated — no keys derived in this tab)",
+      "→ enforcement unlocked",
+    ]);
+  };
+
   const sendCommand = async (): Promise<void> => {
     const record = grant;
     const owner = ownerKeys.current;
@@ -878,8 +978,10 @@ export function ProvisioningDemo() {
           : "text-white/28";
 
   const tone = statusTone[phase];
+  const lockText = !grant ? null : !delivered ? p.authLocked : !sessionOpen ? p.sessionLocked : null;
   const resultText =
-    commandState === "pass"
+    lockText ??
+    (commandState === "pass"
       ? p.commandPass
       : commandState === "tampered"
         ? p.commandTampered
@@ -887,7 +989,7 @@ export function ProvisioningDemo() {
           ? p.commandRevoked
           : commandState === "idle"
             ? p.commandIdle
-            : p.commandWaiting;
+            : p.commandWaiting);
   const resultTone =
     commandState === "pass"
       ? "border-signal-500/25 bg-signal-500/[0.06] text-signal-200"
@@ -978,7 +1080,7 @@ export function ProvisioningDemo() {
       </div>
 
       <div className="border-b border-white/[0.07] px-5 py-4 sm:px-7">
-        <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
           {p.steps.map((step, index) => {
             const done = index < stepIndex;
             const active = index === stepIndex;
@@ -1338,7 +1440,8 @@ export function ProvisioningDemo() {
                   </div>
 
                   {grant ? (
-                    <div className="rounded-2xl border border-signal-500/25 bg-signal-500/[0.045] p-3.5">
+                    <div className="space-y-3">
+                      <div className="rounded-2xl border border-signal-500/25 bg-signal-500/[0.045] p-3.5">
                       <div className="flex items-center gap-2">
                         <CheckCircle size={14} className="text-signal-300" />
                         <span className="text-[11.5px] font-medium text-signal-200">{p.signed}</span>
@@ -1380,7 +1483,115 @@ export function ProvisioningDemo() {
                       >
                         {crl ? p.revoked : p.revoke}
                       </Button>
-                      <p className="mt-1.5 text-[8.5px] leading-snug text-white/24">{p.revokeHint}</p>
+                        <p className="mt-1.5 text-[8.5px] leading-snug text-white/24">{p.revokeHint}</p>
+                      </div>
+
+                      <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3.5">
+                        <div className="flex items-center gap-2">
+                          <Shield size={13} className="text-brand-300/80" />
+                          <span className="mono-label !text-[8.5px]">{p.authMailboxTitle}</span>
+                          <span className="ml-auto rounded-full border border-white/10 px-2 py-0.5 font-mono text-[7.5px] uppercase tracking-[0.08em] text-white/40">
+                            {p.authReadLabel}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[8.5px] leading-relaxed text-white/28">
+                          {p.authMailboxHint}
+                        </p>
+                        <ol className="mt-2.5 space-y-1">
+                          {AUTH_SEQUENCE.map((state, index) => {
+                            const currentIndex = AUTH_SEQUENCE.indexOf(authState);
+                            const done = delivered || (currentIndex >= 0 && index < currentIndex);
+                            const active = authState === state && !delivered;
+                            return (
+                              <li
+                                key={state}
+                                className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 ${
+                                  active
+                                    ? "border-brand-400/30 bg-brand-500/[0.08]"
+                                    : done
+                                      ? "border-signal-500/15 bg-signal-500/[0.03]"
+                                      : "border-white/[0.05] bg-white/[0.012]"
+                                }`}
+                              >
+                                <span
+                                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                    done
+                                      ? "bg-signal-400"
+                                      : active
+                                        ? "animate-pulse-dot bg-brand-300"
+                                        : "bg-white/20"
+                                  }`}
+                                />
+                                <span
+                                  className={`font-mono text-[8.5px] ${
+                                    done
+                                      ? "text-signal-300/80"
+                                      : active
+                                        ? "text-brand-200"
+                                        : "text-white/30"
+                                  }`}
+                                >
+                                  {p.authStates[state]}
+                                </span>
+                                {active && busy ? <Spinner size="sm" className="ml-auto" /> : null}
+                              </li>
+                            );
+                          })}
+                          {authState === "failed" ? (
+                            <li className="flex items-center gap-2 rounded-lg border border-[#ff7a8a]/25 bg-[#ff7a8a]/[0.05] px-2.5 py-1.5">
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#ff9aa6]" />
+                              <span className="font-mono text-[8.5px] text-[#ff9aa6]">
+                                {p.authStates.failed}
+                              </span>
+                            </li>
+                          ) : null}
+                        </ol>
+                        {!delivered ? (
+                          <Button
+                            className="mt-3 w-full"
+                            variant="glass"
+                            size="sm"
+                            disabled={busy || phase === "unsupported"}
+                            onClick={() => void withBusy(deliverCredential)}
+                          >
+                            {p.deliver}
+                          </Button>
+                        ) : (
+                          <div className="mt-3 flex items-center gap-1.5 rounded-lg border border-signal-500/25 bg-signal-500/[0.05] px-2.5 py-1.5 text-[10px] text-signal-200">
+                            <CheckCircle size={12} />
+                            {p.delivered}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3.5">
+                        <div className="flex items-center gap-2">
+                          <Network size={13} className="text-brand-300/80" />
+                          <span className="mono-label !text-[8.5px]">{p.sessionTitle}</span>
+                          <span className="ml-auto font-mono text-[8px] text-white/28">
+                            32 / 80 / 48 B
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[8.5px] leading-relaxed text-white/28">
+                          {p.sessionHint}
+                        </p>
+                        {sessionOpen ? (
+                          <div className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-signal-500/25 bg-signal-500/[0.05] px-2.5 py-1.5 text-[10px] text-signal-200">
+                            <CheckCircle size={12} />
+                            {p.sessionOpen}
+                          </div>
+                        ) : (
+                          <Button
+                            className="mt-2.5 w-full"
+                            variant="glass"
+                            size="sm"
+                            disabled={!delivered || busy}
+                            onClick={() => void withBusy(startSession)}
+                          >
+                            {delivered ? p.startSession : p.sessionLocked}
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   ) : confirmed ? (
                     <div className="rounded-2xl border border-brand-400/25 bg-brand-500/[0.05] p-3.5">
@@ -1444,7 +1655,7 @@ export function ProvisioningDemo() {
           <div className="max-w-3xl">
             <div className="eyebrow">
               <span className="inline-block h-px w-8 bg-gradient-to-r from-brand-400/80 to-transparent" />
-              STEP 04
+              STEP 06
             </div>
             <h4 className="mt-2 text-[18px] font-semibold tracking-[-0.01em] text-[#f2f2fc]">
               {p.enforcementTitle}
@@ -1456,7 +1667,7 @@ export function ProvisioningDemo() {
               variant="filled"
               size="sm"
               tint="#2f9e73"
-              disabled={!grant || busy}
+              disabled={!grant || !sessionOpen || busy}
               onClick={() => void withBusy(sendCommand)}
             >
               {p.commandSend}
@@ -1464,7 +1675,7 @@ export function ProvisioningDemo() {
             <Button
               variant="glass"
               size="sm"
-              disabled={!grant || busy || Boolean(crl) || phase === "tampered"}
+              disabled={!grant || !sessionOpen || busy || Boolean(crl) || phase === "tampered"}
               onClick={() => void withBusy(tamperGrant)}
             >
               {p.commandTamper}

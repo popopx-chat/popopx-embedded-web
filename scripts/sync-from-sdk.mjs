@@ -29,6 +29,17 @@ const REQUIRED_BOARDS = ["esp32s3", "stm32f407", "stm32h563", "nrf52840", "rp204
 const TIERS = ["minimal", "recommended", "full"];
 const STATUSES = ["reference", "contract", "custom"];
 const MOBILE_VERIFICATION_LEVELS = ["compile_and_simulated"];
+const HARDWARE_MATRIX_SCHEMA = 1;
+const HARDWARE_LEVELS = ["compile_verified", "host_simulated", "hardware_pending"];
+const HARDWARE_LANES = [
+  "offer",
+  "session",
+  "d2d",
+  "credential",
+  "crl_legacy",
+  "crl_fragments",
+  "receipts",
+];
 const REQUIRED_WIRE_INTS = [
   "wire_version",
   "frame_header_len",
@@ -93,6 +104,133 @@ const isHttps = (value) => /^https:\/\//.test(value ?? "");
 
 function assert(condition, message, errors) {
   if (!condition) errors.push(message);
+}
+
+function isBilingual(value) {
+  return isObject(value) && isText(value.en) && isText(value.zh);
+}
+
+function validateHardwareMatrix(manifest, errors) {
+  const matrix = manifest.hardware_matrix;
+  assert(isObject(matrix), "hardware_matrix must be an object", errors);
+  if (!isObject(matrix)) return;
+
+  assert(matrix.schema_version === HARDWARE_MATRIX_SCHEMA, `hardware_matrix.schema_version must be ${HARDWARE_MATRIX_SCHEMA}`, errors);
+  assert(/^[0-9a-f]{7,40}$/.test(matrix.sdk_commit ?? ""), "hardware_matrix.sdk_commit must be a git SHA", errors);
+  if (isObject(manifest.ci)) {
+    assert(
+      matrix.sdk_commit === manifest.ci.measured_sdk_commit,
+      "hardware_matrix.sdk_commit must equal ci.measured_sdk_commit (budget baseline)",
+      errors,
+    );
+  }
+
+  const levels = matrix.verification_levels;
+  assert(isObject(levels), "hardware_matrix.verification_levels must be an object", errors);
+  if (isObject(levels)) {
+    assert(
+      Object.keys(levels).sort().join(",") === [...HARDWARE_LEVELS].sort().join(","),
+      `hardware_matrix.verification_levels must contain exactly ${HARDWARE_LEVELS.join(", ")}`,
+      errors,
+    );
+    for (const level of HARDWARE_LEVELS) {
+      assert(isBilingual(levels[level]), `hardware_matrix.verification_levels.${level} needs en and zh text`, errors);
+    }
+  }
+
+  const boards = matrix.boards;
+  assert(Array.isArray(boards), "hardware_matrix.boards must be an array", errors);
+  if (Array.isArray(boards)) {
+    const ids = boards.map((board) => board?.id);
+    assert(
+      [...ids].sort().join(",") === [...REQUIRED_BOARDS].sort().join(","),
+      `hardware_matrix.boards must cover exactly ${REQUIRED_BOARDS.join(", ")}`,
+      errors,
+    );
+    for (const board of boards) {
+      if (!isObject(board)) {
+        errors.push("each hardware_matrix board must be an object");
+        continue;
+      }
+      assert(isText(board.label), `hardware_matrix board ${board.id ?? "?"} needs a label`, errors);
+      assert(HARDWARE_LEVELS.includes(board.level), `hardware_matrix board ${board.id ?? "?"} has an unknown level`, errors);
+      assert(HARDWARE_LEVELS.includes(board.on_device), `hardware_matrix board ${board.id ?? "?"} has an unknown on_device level`, errors);
+      assert(isText(board.ci_job), `hardware_matrix board ${board.id ?? "?"} needs a ci_job`, errors);
+      assert(isText(board.ci_step), `hardware_matrix board ${board.id ?? "?"} needs a ci_step`, errors);
+      assert(isText(board.runbook), `hardware_matrix board ${board.id ?? "?"} needs a runbook path`, errors);
+      assert(
+        Array.isArray(board.evidence) && board.evidence.length > 0 && board.evidence.every(isText),
+        `hardware_matrix board ${board.id ?? "?"} needs a non-empty evidence path list`,
+        errors,
+      );
+    }
+    const boardIds = new Set(ids);
+
+    const combinations = matrix.combinations;
+    assert(Array.isArray(combinations) && combinations.length > 0, "hardware_matrix.combinations must be a non-empty array", errors);
+    if (Array.isArray(combinations)) {
+      for (const combo of combinations) {
+        if (!isObject(combo)) {
+          errors.push("each hardware_matrix combination must be an object");
+          continue;
+        }
+        assert(isText(combo.id), "hardware_matrix combination needs an id", errors);
+        assert(boardIds.has(combo.device), `hardware_matrix combination ${combo.id ?? "?"} names an unknown device`, errors);
+        assert(isBilingual(combo.label), `hardware_matrix combination ${combo.id ?? "?"} needs en and zh labels`, errors);
+        assert(
+          Array.isArray(combo.evidence) && combo.evidence.length > 0 && combo.evidence.every(isText),
+          `hardware_matrix combination ${combo.id ?? "?"} needs a non-empty evidence path list`,
+          errors,
+        );
+        assert(isObject(combo.lanes), `hardware_matrix combination ${combo.id ?? "?"} needs lanes`, errors);
+        if (isObject(combo.lanes)) {
+          assert(
+            Object.keys(combo.lanes).sort().join(",") === [...HARDWARE_LANES].sort().join(","),
+            `hardware_matrix combination ${combo.id ?? "?"} must carry the ${HARDWARE_LANES.length} known lanes`,
+            errors,
+          );
+          for (const lane of HARDWARE_LANES) {
+            const entry = combo.lanes[lane];
+            assert(isObject(entry), `hardware_matrix ${combo.id ?? "?"}.${lane} must be an object`, errors);
+            if (!isObject(entry)) continue;
+            assert(HARDWARE_LEVELS.includes(entry.level), `hardware_matrix ${combo.id ?? "?"}.${lane} has an unknown level`, errors);
+            assert(isBilingual(entry.note), `hardware_matrix ${combo.id ?? "?"}.${lane} needs en and zh notes`, errors);
+          }
+        }
+      }
+    }
+  }
+
+  const evidence = matrix.evidence;
+  assert(isObject(evidence), "hardware_matrix.evidence must be an object", errors);
+  if (isObject(evidence)) {
+    assert(Array.isArray(evidence.ci_runs) && evidence.ci_runs.length > 0, "hardware_matrix.evidence.ci_runs must be a non-empty array", errors);
+    if (Array.isArray(evidence.ci_runs)) {
+      for (const run of evidence.ci_runs) {
+        assert(isObject(run), "each ci_run must be an object", errors);
+        if (!isObject(run)) continue;
+        assert(/^[0-9a-f]{7,40}$/.test(run.commit ?? ""), "ci_run.commit must be a git SHA", errors);
+        assert(isPosInt(run.id), "ci_run.id must be a positive integer", errors);
+        assert(isBilingual(run.proves), `ci_run ${run.commit ?? "?"} needs en and zh proves text`, errors);
+      }
+    }
+    assert(
+      Array.isArray(evidence.host_tests) && evidence.host_tests.length > 0,
+      "hardware_matrix.evidence.host_tests must be a non-empty array",
+      errors,
+    );
+    if (Array.isArray(evidence.host_tests)) {
+      for (const test of evidence.host_tests) {
+        assert(isObject(test), "each host_test must be an object", errors);
+        if (!isObject(test)) continue;
+        assert(isText(test.suite), "host_test.suite must be a non-empty string", errors);
+        assert(isPosInt(test.checks), "host_test.checks must be a positive integer", errors);
+        assert(test.failures === 0, "host_test.failures must be 0 for a green ledger", errors);
+        assert(isText(test.where), "host_test.where must be a non-empty string", errors);
+      }
+    }
+    assert(Array.isArray(evidence.hardware_runs), "hardware_matrix.evidence.hardware_runs must be an array (empty until a real run exists)", errors);
+  }
 }
 
 function validate(manifest) {
@@ -245,7 +383,14 @@ function validate(manifest) {
       `mobile_profile.verification_level must be one of ${MOBILE_VERIFICATION_LEVELS.join(", ")}`,
       errors,
     );
+    assert(
+      mobile.crl_chunking_supported === true,
+      "mobile_profile.crl_chunking_supported must be true (the site documents the v0.3 fragment protocol)",
+      errors,
+    );
   }
+
+  validateHardwareMatrix(manifest, errors);
 
   const release = manifest.release;
   assert(isObject(release), "release must be an object", errors);
@@ -282,6 +427,60 @@ function pickBoard(board) {
   const picked = { label: board.label, toolchain: board.toolchain };
   for (const tier of TIERS) picked[tier] = { flash: board.flash[tier], ram: board.ram[tier] };
   return picked;
+}
+
+function pickHardwareMatrix(matrix) {
+  const levels = {};
+  for (const level of HARDWARE_LEVELS) {
+    levels[level] = { en: matrix.verification_levels[level].en, zh: matrix.verification_levels[level].zh };
+  }
+  const boards = matrix.boards.map((board) => ({
+    id: board.id,
+    label: board.label,
+    level: board.level,
+    on_device: board.on_device,
+    ci_job: board.ci_job,
+    ci_step: board.ci_step,
+    runbook: board.runbook,
+    evidence: [...board.evidence],
+  }));
+  const combinations = matrix.combinations.map((combo) => {
+    const lanes = {};
+    for (const lane of HARDWARE_LANES) {
+      lanes[lane] = {
+        level: combo.lanes[lane].level,
+        note: { en: combo.lanes[lane].note.en, zh: combo.lanes[lane].note.zh },
+      };
+    }
+    return {
+      id: combo.id,
+      device: combo.device,
+      label: { en: combo.label.en, zh: combo.label.zh },
+      evidence: [...combo.evidence],
+      lanes,
+    };
+  });
+  return {
+    schema_version: matrix.schema_version,
+    sdk_commit: matrix.sdk_commit,
+    verification_levels: levels,
+    boards,
+    combinations,
+    evidence: {
+      ci_runs: matrix.evidence.ci_runs.map((run) => ({
+        commit: run.commit,
+        id: run.id,
+        proves: { en: run.proves.en, zh: run.proves.zh },
+      })),
+      host_tests: matrix.evidence.host_tests.map((test) => ({
+        suite: test.suite,
+        checks: test.checks,
+        failures: test.failures,
+        where: test.where,
+      })),
+      hardware_runs: [...matrix.evidence.hardware_runs],
+    },
+  };
 }
 
 /** Rebuild the object in a fixed key order so the emitted file is deterministic. */
@@ -384,8 +583,10 @@ function normalize(manifest) {
       device_role: manifest.mobile_profile.device_role,
       max_frame_bytes: manifest.mobile_profile.max_frame_bytes,
       credential_max_bytes: manifest.mobile_profile.credential_max_bytes,
+      crl_chunking_supported: manifest.mobile_profile.crl_chunking_supported,
       verification_level: manifest.mobile_profile.verification_level,
     },
+    hardware_matrix: pickHardwareMatrix(manifest.hardware_matrix),
     release: {
       from: manifest.release.from,
       to: manifest.release.to,
@@ -540,7 +741,8 @@ if (opts.check) {
     const provenance = readProvenance(source, bytes);
     if (provenance.commit !== status.sdk.source_commit) {
       fail(
-        `upstream HEAD is ${provenance.commit.slice(0, 7)}, ecosystem status records ${status.sdk.source_commit.slice(0, 7)}; re-run \`npm run sync:sdk:from-sdk\``,
+        `upstream HEAD is ${provenance.commit.slice(0, 7)}, ecosystem status records ${status.sdk.source_commit.slice(0, 7)}; ` +
+          `upstream freshness gate failed — re-run \`npm run sync:sdk:from-sdk\` and redeploy`,
       );
     }
     let publicBytes;
@@ -552,6 +754,27 @@ if (opts.check) {
     if (!publicBytes.equals(bytes)) {
       fail(`${relative(ROOT, PUBLIC_COPY)} differs from ${relative(ROOT, source)}; run \`npm run sync:sdk\``);
     }
+
+    // Release gate: the recorded release must still be an ancestor of the
+    // imported source commit, and the hardware matrix must describe that
+    // release's measured baseline (both re-proven against the checkout).
+    try {
+      execFileSync(
+        "git",
+        ["-C", provenance.root, "merge-base", "--is-ancestor", status.sdk.release_commit, provenance.commit],
+        { stdio: "ignore" },
+      );
+    } catch {
+      fail(
+        `release commit ${status.sdk.release_commit} is not an ancestor of upstream HEAD ${provenance.commit.slice(0, 7)}`,
+      );
+    }
+    console.log(
+      `sync-from-sdk: release gate ok — SDK ${status.sdk.version} at ${status.sdk.release_commit}, ` +
+        `source HEAD ${provenance.commit.slice(0, 7)}, manifest ${status.sdk.manifest_sha256.slice(0, 12)}…, ` +
+        `hardware matrix at ${manifest.hardware_matrix.sdk_commit} ` +
+        `(${manifest.hardware_matrix.boards.length} boards, ${manifest.hardware_matrix.combinations.length} phone combinations).`,
+    );
   }
 
   // Derivation: the committed TS module is exactly what this manifest renders to.
@@ -607,7 +830,9 @@ if (importing) {
   console.log(
     `sync-from-sdk: imported ${provenance.path} at ${provenance.commit.slice(0, 7)} ` +
       `(release ${releaseCommit}, manifest ${provenance.sha256.slice(0, 12)}…) — SDK ${manifest.product.version}, ` +
+      `Mobile Profile ${manifest.mobile_profile.profile_version} (CRL chunking ${manifest.mobile_profile.crl_chunking_supported ? "on" : "off"}), ` +
       `${REQUIRED_BOARDS.length} board budgets (${boardLabels}), ${manifest.transports.length} transports, ` +
+      `${manifest.hardware_matrix.combinations.length} interop combinations, ` +
       `${manifest.release.highlights_en.length} release highlights.`,
   );
   console.log(

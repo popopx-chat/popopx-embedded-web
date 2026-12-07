@@ -3,6 +3,7 @@ import { useSite } from "./i18n";
 import { scrollToSection } from "./lib/site";
 import { Navbar } from "./components/Navbar";
 import { Hero } from "./components/Hero";
+import { Releases } from "./components/Releases";
 import { HowItWorks } from "./components/HowItWorks";
 import { UseCases } from "./components/UseCases";
 import { Scenarios } from "./components/Scenarios";
@@ -13,6 +14,7 @@ import { Pecs } from "./components/Pecs";
 import { Trust } from "./components/Trust";
 import { Examples } from "./components/Examples";
 import { Quickstart } from "./components/Quickstart";
+import { VerificationMatrix } from "./components/VerificationMatrix";
 import { Docs } from "./components/Docs";
 import { Footer } from "./components/Footer";
 
@@ -65,6 +67,7 @@ export function App() {
       <Navbar />
       <main id="main">
         <Hero />
+        <Releases />
         <HowItWorks />
         <UseCases />
         <Scenarios />
@@ -76,6 +79,7 @@ export function App() {
         <Trust />
         <Examples />
         <Quickstart />
+        <VerificationMatrix />
         <Docs />
       </main>
       <Footer />

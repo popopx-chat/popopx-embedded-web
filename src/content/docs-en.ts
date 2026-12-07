@@ -4,6 +4,9 @@ import { SDK_MANIFEST, formatKiB } from "./generated/sdk-manifest";
 const V = SDK_MANIFEST.sdk.version;
 const P = SDK_MANIFEST.protocol;
 const MP = SDK_MANIFEST.mobile_profile;
+const HM = SDK_MANIFEST.hardware_matrix;
+const HOST_INTEROP = HM.evidence.host_tests.find((suite) => suite.suite === "test_interop");
+const HOST_PROFILE = HM.evidence.host_tests.find((suite) => suite.suite === "test_ble_profile");
 
 export const docsEn: DocChapter[] = [
   {
@@ -1000,13 +1003,13 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     number: "05",
     group: "platforms",
     title: "Mobile profile: BLE GATT and UART",
-    subtitle: "Whole-frame transports, the Mobile Profile v0.2 bridges, and the POPOPX Chat pairing and revocation loop.",
+    subtitle: "Whole-frame transports, the Mobile Profile v0.3 bridges, and the POPOPX Chat pairing and revocation loop.",
     readTime: "8 min",
     updated: "2026-12-07",
     blocks: [
       {
         type: "p",
-        text: "This chapter is the integration profile for phones and the devices they own: how whole PECS frames cross BLE GATT or UART, and how POPOPX Chat on iOS, Android and Desktop completes the pairing and revocation loop. Since Mobile Profile v0.2 the SDK also ships reference device-side BLE bridges (ESP32-S3 NimBLE, nRF52840 Zephyr); the phone UI belongs to POPOPX Chat. The byte-level service map, session rules and troubleshooting live in the Mobile integration chapter (06).",
+        text: "This chapter is the integration profile for phones and the devices they own: how whole PECS frames cross BLE GATT or UART, and how POPOPX Chat on iOS, Android and Desktop completes the pairing and revocation loop. Since Mobile Profile v0.3 the SDK also ships reference device-side BLE bridges (ESP32-S3 NimBLE, nRF52840 Zephyr) with CRL fragmentation and a five-state Auth read; the phone UI belongs to POPOPX Chat. The byte-level service map, fragment frames, session rules and troubleshooting live in the Mobile integration chapter (06).",
       },
       { type: "h2", text: "One transport shape" },
       {
@@ -1026,16 +1029,17 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       { type: "h2", text: "BLE GATT profile" },
       {
         type: "p",
-        text: "The GATT adapter contract lives in `popopx/transport.h`. Since Mobile Profile v0.2 the repository also ships reference bridges — ESP32-S3 (NimBLE) and nRF52840 (Zephyr) — behind `CONFIG_APP_BLE_MOBILE`:",
+        text: "The GATT adapter contract lives in `popopx/transport.h`. Since Mobile Profile v0.3 the repository also ships reference bridges — ESP32-S3 (NimBLE) and nRF52840 (Zephyr) — behind `CONFIG_APP_BLE_MOBILE`:",
       },
       {
         type: "list",
         ordered: true,
         items: [
-          "Advertise the vendor service `5ec50001-…` with five characteristics: RX (write frames), TX (notify), Offer (read), Auth (credential mailbox) and CRL (revocation list).",
+          "Advertise the vendor service `5ec50001-…` with five characteristics: RX (write frames), TX (notify), Offer (read), Auth (credential mailbox + five-state read) and CRL (whole list or v0.3 fragments).",
           "RX accepts writes of complete length-prefixed units (`u16 LE` + one D2D frame) and feeds them to `popopx_transport_receive(link = 1, …)`.",
-          "TX notifies with whatever `send()` is handed — chunked to the ATT MTU — and must not notify before the phone writes the CCCD notify bit.",
+          "TX notifies with whatever `send()` is handed — chunked to the ATT MTU, clamped to 512-byte attribute values — and must not notify before the phone writes the CCCD notify bit.",
           "Fragments larger than the ATT MTU are reassembled by the adapter from consecutive offset-0 writes; the SDK only ever sees whole frames.",
+          "Auth reads back a five-state status (`state | reason | text`) and CRL accepts `BEGIN`/`CHUNK`/`COMPLETE` fragments, so a 760-byte list crosses a link that cannot carry one whole ATT write.",
         ],
       },
       {
@@ -1086,7 +1090,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         items: [
           "The owner revokes a `(subject, serial)` pair — serial 0 revokes every serial of that subject. The CRL epoch increments and is never rolled back.",
           "The phone signs the list. In the chat clients this is the `POPOPX_CRL` envelope: a 5-field signed body (`v`, `type`, `epoch`, `issued_at`, `entries`) plus `owner_public_key` and `signature`.",
-          "Delivery is application-defined: a BLE characteristic, a QR or paste channel, or the same D2D CONTROL frame the clients use on the LAN.",
+          "Delivery is application-defined: a BLE characteristic, a QR or paste channel, or the same D2D CONTROL frame the clients use on the LAN. Over BLE the v0.3 profile adds `BEGIN`/`CHUNK`/`COMPLETE` fragments for a list that does not fit one ATT write.",
           "The device verifies issuer, signature and freshness, then `popopx_crl_store` persists the list and its epoch, rejecting any epoch that is not strictly greater.",
           "The authorization gate calls `popopx_crl_contains()` inside `popopx_authorization_check()` and the peer handshake; under `fail_closed = 1`, a missing, stale or corrupt list fails the gate instead of degrading, and a storage I/O failure aborts start-up.",
         ],
@@ -1095,7 +1099,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         type: "callout",
         tone: "warn",
         title: "Reference bridges, not a phone app",
-        text: "The repository ships the device-side reference bridges behind `CONFIG_APP_BLE_MOBILE` and the Mobile Profile doc; it does not ship a phone app, QR renderer or camera scanner. POPOPX Chat is the client, and `popopx_pair_respond()` is the whole SDK-side surface the wallet needs.",
+        text: "The repository ships the device-side reference bridges behind `CONFIG_APP_BLE_MOBILE` and the Mobile Profile v0.3 doc; it does not ship a phone app, QR renderer or camera scanner. POPOPX Chat is the client, and `popopx_pair_respond()` is the whole SDK-side surface the wallet needs.",
       },
     ],
   },
@@ -1104,19 +1108,19 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     number: "06",
     group: "platforms",
     title: "Mobile integration: POPOPX Chat ↔ BLE GATT ↔ MCU",
-    subtitle: "Discovery, QR/BLE pairing, owner-signed authorization, session control and the CRL loop over Mobile Profile v0.2.",
-    readTime: "12 min",
+    subtitle: "Discovery, QR/BLE pairing, the five-state Auth mailbox, CRL fragmentation, session control and the revocation loop over Mobile Profile v0.3.",
+    readTime: "15 min",
     updated: "2026-12-07",
     blocks: [
       {
         type: "p",
-        text: "Mobile Profile v0.2 pins the whole phone-to-device path: one GATT service with five characteristics, one length-prefixed frame stream and one provisioning mailbox. Reference bridges ship for ESP32-S3 (NimBLE) and nRF52840 (Zephyr) behind `CONFIG_APP_BLE_MOBILE`; the phone side is POPOPX Chat on iOS and Android. This chapter follows one device from discovery to revocation and ends with the failures you will actually see.",
+        text: "Mobile Profile v0.3 pins the whole phone-to-device path: one GATT service with five characteristics, one length-prefixed frame stream, a provisioning mailbox with a five-state read, and a CRL lane that works at every ATT MTU. Reference bridges ship for ESP32-S3 (NimBLE) and nRF52840 (Zephyr) behind `CONFIG_APP_BLE_MOBILE`; the phone side is POPOPX Chat on iOS and Android. This chapter follows one device from discovery to revocation and ends with the failures you will actually see.",
       },
       {
         type: "callout",
         tone: "success",
-        title: "Verification level: Compile & Simulated",
-        text: "Both bridges compile in CI (`sdkconfig.mobile.defaults` on ESP32-S3, `prj_mobile.conf` on nRF52840) and the profile helpers are covered by host tests (`tests/test_ble_profile.c`). That is the claim: compiled and simulated. Nothing here certifies every phone model; hardware-in-the-loop bring-up stays with the integrator.",
+        title: "Verification level: compile, host-simulated, hardware pending",
+        text: `Both bridges compile in CI (\`sdkconfig.mobile.defaults\` on ESP32-S3, \`prj_mobile.conf\` on nRF52840). The wire behaviour is proven host-side: \`tests/test_interop.c\` reports ${HOST_INTEROP?.checks ?? 0} checks / ${HOST_INTEROP?.failures ?? 0} failures and \`tests/test_ble_profile.c\` ${HOST_PROFILE?.checks ?? 0} / ${HOST_PROFILE?.failures ?? 0}, in Release and ASan/UBSan. No combination has run on real hardware yet — every lane that needs a radio or a phone app stays \`hardware_pending\` in the evidence ledger (\`docs/en/interop-evidence.md\`). Nothing here certifies a phone model.`,
       },
       { type: "h2", text: "The service map" },
       {
@@ -1131,8 +1135,8 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ["RX", `\`${MP.characteristics.rx}\``, "Write + Write Without Response", "Phone → device: one length-prefixed PECS unit per write"],
           ["TX", `\`${MP.characteristics.tx}\``, "Notify + CCCD (0x2902)", "Device → phone: same unit framing, chunked to the ATT MTU"],
           ["Offer", `\`${MP.characteristics.offer}\``, "Read", "Pairing offer URI `popopx://pair?v=1&d=…`, UTF-8, no terminator"],
-          ["Auth", `\`${MP.characteristics.auth}\``, "Read + Write", `Credential mailbox: one encoded PC credential (≤ ${MP.credential_max_bytes} B)`],
-          ["CRL", `\`${MP.characteristics.crl}\``, "Write + Write Without Response", "One complete signed revocation list (≤ 1024 B)"],
+          ["Auth", `\`${MP.characteristics.auth}\``, "Read + Write", `Credential mailbox: one encoded PC credential (≤ ${MP.credential_max_bytes} B); reads return \`state | reason | text\``],
+          ["CRL", `\`${MP.characteristics.crl}\``, "Write + Write Without Response", "One legacy whole list ('P', 120–760 B) or v0.3 BEGIN/CHUNK/COMPLETE fragments"],
         ],
       },
       { type: "h2", text: "Discovery and pairing" },
@@ -1143,14 +1147,58 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           "The device creates a self-signed offer with `popopx_pair_offer_create()` / `popopx_pair_offer_uri()`; the reference bridges print the URI on the serial console as the QR content and expose it on Offer. The URI is regenerated after boot and after each phone connection, and may be empty before initialisation.",
           "The phone scans the QR or reads Offer over BLE. Both channels are public; the 0xB8 self-signature is what the wallet verifies. LE Security Mode 1 pairing is recommended but is not a substitute for the Noise handshake.",
           "The phone connects as the initiator and requests an ATT MTU of at least 247 bytes; it must write the CCCD notify bit on TX before expecting any notification.",
-          "Provisioning without a programmer: the phone writes one complete encoded credential to Auth. The device accepts it only if it decodes, `subject` equals its own public key, the signature verifies under the pinned mobile-authority key and it carries `PECS_CAP_MESSAGE`; it is stored under `pair` and the handle is reinitialised. Auth reads back `awaiting credential`, `credential stored` or `credential rejected (<code>)`.",
+          "Provisioning without a programmer: the phone writes one complete encoded credential to Auth. The device accepts it only if it decodes, `subject` equals its own public key, the signature verifies under the pinned mobile-authority key and it carries `PECS_CAP_MESSAGE`; it is stored under `pair` and the handle is reinitialised. The Auth read returns `state | reason | text` and walks five states plus FAILED, so the phone can read back exactly how far its credential got — including after a reconnect.",
           "Pinning is fail-closed: `CONFIG_APP_MOBILE_AUTHORITY_PUB_HEX` is a build-time 64-hex pin with no runtime setter. An empty or unparsable pin rejects every Auth and CRL write and leaves QR pairing as the only path.",
+        ],
+      },
+      { type: "h2", text: "Auth status: five states plus FAILED" },
+      {
+        type: "p",
+        text: "The Auth read returns `state (1) | reason (1) | UTF-8 text`, no terminator. The state byte reports how far the last push got, and the push itself is queued — the BLE handler only validates and enqueues; the application thread verifies, persists and applies.",
+      },
+      {
+        type: "table",
+        head: ["State", "Name", "Meaning", "Read text"],
+        rows: [
+          ["0", "IDLE", "Nothing pushed since boot", "`awaiting credential`"],
+          ["1", "RECEIVED", "Write accepted, push queued", "—"],
+          ["2", "VERIFYING", "Decode, subject, capability bits and signature under way", "—"],
+          ["3", "STORED", "Verified and persisted under `pair`; handle reload pending", "`credential stored`"],
+          ["4", "APPLIED", "Handle reinitialised with the new credential; live", "`credential stored`"],
+          ["5", "FAILED", "Rejected; `reason` carries the low 8 bits of the applying `POPOPX_ERR_*` code", "`credential rejected (<code>)`"],
+        ],
+      },
+      {
+        type: "p",
+        text: "Verification and persistence happen before any change takes effect: a rejection or a failed store leaves the previous credential and the live handle untouched, and a store that succeeds while the reload fails reports FAILED with `credential stored; init failed`. The status survives a disconnect on purpose — after reconnecting, the phone can still read whether its last credential was verified, stored and became live. The provisioning queue holds one push being applied plus one pending push; a third concurrent push is rejected at the ATT layer with Insufficient Resources, so a later write can never overwrite an unprocessed one.",
+      },
+      { type: "h2", text: "CRL fragmentation (v0.3)" },
+      {
+        type: "p",
+        text: "A whole CRL is 56 header bytes + up to 16 × 40 entry bytes + a 64-byte signature (120–760 bytes). At ATT MTU 23 no phone can write that in one attribute, so v0.3 adds a fragment lane on the same CRL characteristic: `BEGIN → CHUNK → COMPLETE → VERIFY → COMMIT`. A write whose first byte is `'P'` remains the legacy whole-list form; any other first byte starts a fragment sequence.",
+      },
+      {
+        type: "table",
+        head: ["Frame", "Layout", "Size", "Purpose"],
+        rows: [
+          ["BEGIN", "`'B' (0x42) | tx_id (1) | part (1) | payload slice`", "38 B logical", "Declares total (u16 LE, 120–760), epoch (u32 LE) and the SHA-256 digest of the whole CRL; sliced into 1–3 ordered parts by the phone's write capacity"],
+          ["CHUNK", "`'K' (0x4B) | tx_id (1) | seq u16 LE | offset u16 LE | data`", "varies", "One data slice per write; `seq` starts at 0 and `offset` is an absolute byte position"],
+          ["COMPLETE", "`'E' (0x45) | tx_id (1)`", "2 B", "Accepted only after every declared byte arrived; recomputes SHA-256 and compares it with BEGIN"],
+        ],
+      },
+      {
+        type: "list",
+        items: [
+          "At MTU 23 the three BEGIN parts carry 17 / 17 / 4 payload bytes; a phone with 41 bytes of write capacity sends all 38 in one write. Because every fragment is its own small write, the lane works at MTU 23, 247 and 517.",
+          "The device checks `seq` and `offset` against its running state: a gap, a duplicate, a wrong `tx_id` or data past `total` drops the reassembly. A duplicate BEGIN for the in-progress transaction also drops it; a BEGIN with a different `tx_id` supersedes a stale one.",
+          "Only a complete, digest-matched CRL enters the provisioning queue; there `popopx_crl_store()` verifies issuer and Ed25519 signature, requires a strictly newer epoch (`POPOPX_ERR_VERSION` otherwise) and commits through the A/B slot pair with the `crl_commit` marker — a torn write keeps the previous list.",
+          "An idle reassembly is dropped after 10 s; every BLE connect and disconnect clears it. A full queue at COMPLETE returns Insufficient Resources and keeps the reassembly so a retried COMPLETE can deliver it. Malformed or out-of-order fragments and digest mismatches are rejected with Invalid Attribute Length.",
         ],
       },
       { type: "h2", text: "Session control" },
       {
         type: "p",
-        text: "The profile narrows the handshake roles so both ends can be written without negotiation: the phone is always the Noise initiator, the device is the responder, and every reconnect starts a fresh handshake — v0.2 has no resumption tickets and no cached traffic keys.",
+        text: "The profile narrows the handshake roles so both ends can be written without negotiation: the phone is always the Noise initiator, the device is the responder, and every reconnect starts a fresh handshake — the profile has no resumption tickets and no cached traffic keys.",
       },
       {
         type: "list",
@@ -1159,6 +1207,8 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           "Framing: `u16 LE length | one complete D2D frame`, length in [34, 1024]. RX writes stay at or below `ATT MTU − 3` and larger units are split over consecutive writes at offset 0 — GATT Prepare/Execute long writes are not part of the profile (the Zephyr bridge rejects a non-zero offset).",
           "Flow control is bounded-queue based. Use Write with response when the phone needs ATT backpressure; notification loss is normal and is recovered by the 64-frame anti-replay window plus application retries, not by acks.",
           "During a rekey up to 16 old-key frames (`PECS_REKEY_TOMBSTONE_FRAMES`) are tolerated in both directions before the session fails closed.",
+          "At most one notification is in flight. The adapter's TX state machine (IDLE → QUEUED → SENDING → WAIT_NOTIFY_COMPLETE → NEXT_CHUNK → FRAME_COMPLETE) latches QUEUE_FULL, SUBMIT_FAILED, NOTIFY_TIMEOUT, DISCONNECTED or STALE_GENERATION; a completion that does not arrive within 5 s drops the queue and bumps a generation counter so a late callback cannot revive it. A 517-byte MTU yields a 514-byte window, but one ATT attribute value is capped at 512, so TX clamps chunks to 512.",
+          "MTU 23 cannot open a session with the shipped clients: Android submits one length-prefixed unit per write and the stack cannot deliver more than `MTU − 3` bytes, so the first handshake unit is refused — `popopx_connect()` reports `POPOPX_ERR_STATE` and the slot latches FAILED. The fragment lane is the exception: it works at MTU 23 because each fragment is its own small write.",
         ],
       },
       {
@@ -1187,8 +1237,8 @@ cfg.time_ms_ctx = &clock;`,
         ordered: true,
         items: [
           "The owner revokes a `(subject, serial)` pair; serial 0 revokes every serial of that subject. The epoch increments and never rolls back.",
-          "POPOPX Chat signs the list and writes exactly one complete CRL to the CRL characteristic — no length prefix, at most 1024 bytes.",
-          "The device verifies issuer and signature under the pinned mobile-authority key, requires the epoch to be strictly newer (`POPOPX_ERR_VERSION` otherwise) and commits through the A/B slot pair, keeping the previous list on a torn write.",
+          "POPOPX Chat signs the list. Over BLE it either writes one legacy whole CRL (`'P'` magic, 120–760 bytes, no length prefix) when it fits one ATT write, or sends v0.3 BEGIN/CHUNK/COMPLETE fragments; both lanes land in the same provisioning queue.",
+          "The device verifies issuer and signature under the pinned mobile-authority key, requires the epoch to be strictly newer (`POPOPX_ERR_VERSION` otherwise) and commits through the A/B slot pair, keeping the previous list on a torn write. The fragment lane first requires the SHA-256 digest to match, so a corrupted sequence never reaches `popopx_crl_store()`.",
           "Under `fail_closed = 1` a missing, stale or corrupt list fails the authorization gate instead of degrading; the gate re-checks the CRL inside `popopx_authorization_check()` and the peer handshake.",
         ],
       },
@@ -1201,6 +1251,12 @@ cfg.time_ms_ctx = &clock;`,
           ["Auth write rejected (`POPOPX_ERR_CREDENTIAL`)", "Empty or unparsable authority pin, subject mismatch, or missing `PECS_CAP_MESSAGE`", "Set `CONFIG_APP_MOBILE_AUTHORITY_PUB_HEX` and reissue the credential for this device"],
           ["CRL rejected (`POPOPX_ERR_VERSION`)", "Epoch is not strictly newer than the stored list", "Bump the epoch on the phone; never reuse or roll back"],
           ["Frames dropped", "Unit length outside [34, 1024], or a long write with non-zero offset", "One length-prefixed frame per unit at offset 0; request MTU ≥ 247"],
+          ["Auth read says `state 5`, `reason 0x2e`", "The last credential was rejected; the reason byte is the low 8 bits of a `POPOPX_ERR_*` code and the text reads `credential rejected (46)`", "Decode the reason, compare against `popopx.h`; the previous credential and handle stay untouched"],
+          ["Auth read stays at `state 1`", "Credential queued behind an applying write (one applying + one pending)", "Wait for STORED/APPLIED; a third write is rejected with Insufficient Resources"],
+          ["CRL fragment write returns `ATT_ERR_INVALID_ATTRIBUTE_LEN`", "Slice too short, `seq`/`offset` out of order, or a digest mismatch", "Restart with BEGIN; seq starts at 0 with absolute offsets; the device drops the whole reassembly"],
+          ["CRL fragment write returns Insufficient Resources", "Provisioning queue full while another credential or CRL is applying", "Retry after the current operation latches STORED/APPLIED; fragmentation state itself survives"],
+          ["Fragment sequence silently abandoned", "More than 10 s idle between writes, or the link dropped", "The 10 s timer and any disconnect clear reassembly; resend from BEGIN"],
+          ["Session stalls then fails", "TX waited 5 s for notify-complete (`NOTIFY_TIMEOUT`)", "Check CCCD subscription and phone notify handling; the queue drops and the generation bumps"],
           ["`popopx_init()` fails with `POPOPX_ERR_TIME`", "`session_timeout_ms` set without `cfg.time_ms`", "Wire a monotonic millisecond clock"],
           ["Phone cannot reconnect after a drop", "FAILED slot is not revived by inbound handshakes", "Re-initialise or re-arm with `popopx_connect()`; make it visible to the user"],
           ["`popopx_rekey()` returns `POPOPX_ERR_NOTFOUND`", "Called on the device (responder)", "Only the phone initiates rekey"],
@@ -1215,7 +1271,7 @@ cfg.time_ms_ctx = &clock;`,
       },
       {
         type: "p",
-        text: "The normative source is `docs/en/mobile-profile.md` in the SDK repository; this chapter is the site's integration walkthrough of the same v0.2 profile.",
+        text: "The normative source is `docs/en/mobile-profile.md` in the SDK repository; measured per-combination evidence lives in `docs/en/interop-evidence.md` and `scripts/hardware-matrix.json`, rendered on this site as the verification matrix. This chapter is the site's integration walkthrough of the same v0.3 profile.",
       },
     ],
   },
@@ -1710,7 +1766,7 @@ void popopx_pal_set(const popopx_pal *pal);`,
       { type: "h2", text: "6 · Concurrency contract, size tiers and fault injection" },
       {
         type: "p",
-        text: "The concurrency contract is now part of the interface: one owner thread calls the handle, the transport feeds the single-producer/single-consumer RX ring, and ISRs stay outside the API. `DROP_OLDEST` is documented as single-threaded only. Size budgets moved to schema 2 — minimal (+1% warn), recommended (+3% gate) and full (+10% cap) — and the CI suite gained fault-injection tests against storage failures, torn slots and rate limits, with an 88% coverage floor.",
+        text: "The concurrency contract is now part of the interface: one owner thread calls the handle, the transport feeds the single-producer/single-consumer RX ring, and ISRs stay outside the API. `DROP_OLDEST` is documented as single-threaded only. Size budgets moved to schema 2 — minimal (+1% warn), recommended (+3% gate) and full (+10% cap) — and the CI suite gained fault-injection tests against storage failures, torn slots and rate limits, with a ${SDK_MANIFEST.ci.coverage_floor_pct}% coverage floor.",
       },
       { type: "h2", text: "Verifying the upgrade on your hardware" },
       {
@@ -1730,6 +1786,106 @@ void popopx_pal_set(const popopx_pal *pal);`,
         tone: "info",
         title: "Where the details live",
         text: "The security chapter covers trust anchors, clocks, entropy and revocation policy; this chapter is the change log with failure modes. Both are versioned with the SDK, and the wire chapter remains the byte-level reference.",
+      },
+    ],
+  },
+  {
+    id: "edge-relay",
+    number: "11",
+    group: "platforms",
+    title: "Self-hosted edge relay",
+    subtitle: "Run an ordinary PECS node as your own relay — what it forwards, what it cannot see, and the knobs that bound it.",
+    readTime: "7 min",
+    updated: "2026-12-07",
+    blocks: [
+      {
+        type: "p",
+        text: "A relay is optional infrastructure, not a dependency of the protocol. Devices talk LAN-direct or BLE-direct with no third party in the path; when two peers cannot reach each other directly, any PECS node with the `PECS_CAP_RELAY` capability (bit `1 << 2`) can forward their encrypted frames. Self-hosting the edge relay means running that node on hardware you control — a Linux host with the POSIX PAL, or a board with the FreeRTOS, Zephyr or bare-metal PAL — so the forwarding path stays inside your network.",
+      },
+      {
+        type: "callout",
+        tone: "success",
+        title: "Zero centralized dependency",
+        text: "The SDK ships no account service, no directory server and no vendor endpoint that a session must consult. Identity is an Ed25519 key pair, trust is a pinned public key, and routing is local state. A self-hosted relay adds reach, not authority: if it disappears, direct paths keep working and peers can be re-homed to another node with the same capability.",
+      },
+      { type: "h2", text: "What a relay is — and what it can see" },
+      {
+        type: "list",
+        items: [
+          "The relay is an ordinary node running `popopx_router`. It parses the 34-byte D2D header, decrements TTL, and re-sends ciphertext on the next link; it never parses the payload and never holds session keys.",
+          "The session layer authenticates the header as AEAD associated data with the TTL byte zeroed, so a relay may decrement TTL without invalidating the tag — and cannot touch any other field without the endpoint rejecting the frame as `POPOPX_ERR_AUTH`.",
+          "The end-to-end session, not the relay, decides whether a data frame is genuine. A relay that drops traffic is an availability problem, not a confidentiality one.",
+          "What the relay does see is metadata: which node ids are talking, when, and at what volume. If that matters to your threat model, keep the relay inside your own trust boundary — which is the point of hosting it yourself.",
+        ],
+      },
+      { type: "h2", text: "A minimal relay loop" },
+      {
+        type: "p",
+        text: "Links are opaque send callbacks — UART, ESP-NOW, BLE L2CAP, lwIP, anything with a frame boundary. Forwarding happens inside `popopx_router_handle()` through those callbacks; `popopx_router_poll()` only pops frames addressed to the relay's own node id.",
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "relay_main.c (sketch)",
+        code: "popopx_router router;\npopopx_router_init(&router, popopx_node_id(self_pub));\npopopx_router_link_set(&router, 0, uart_link_send, &uart_ctx);\npopopx_router_link_set(&router, 1, lan_link_send, &lan_ctx);\n/* static next hops, or let signed route adverts learn them */\npopopx_router_route_add(&router, left_peer_id, 0, 1);\npopopx_router_route_add(&router, right_peer_id, 1, 1);\n\nfor (;;) {\n    popopx_router_tick(&router, now_ms());\n    while (uart_frame_ready(&uart_ctx))\n        popopx_router_handle(&router, 0, uart_buf, uart_len);\n    while (lan_frame_ready(&lan_ctx))\n        popopx_router_handle(&router, 1, lan_buf, lan_len);\n    uint8_t frame[PECS_MAX_FRAME_SIZE];\n    size_t len;\n    while (popopx_router_poll(&router, frame, sizeof frame, &len) == POPOPX_OK)\n        app_deliver(frame, len); /* addressed to this node, not forwarded */\n    (void)popopx_router_advertise(&router, now_ms());\n    sleep_ms(10);\n}",
+      },
+      {
+        type: "list",
+        items: [
+          "One owner thread calls `handle`, `poll`, `tick` and `advertise`. The whole `popopx_*` surface is thread API, not ISR API: an ISR may only push received bytes into the transport's own SPSC ring.",
+          "`PECS_RX_QUEUE_BYTES` (default 8192) bounds the RX ring and drops the newest frame when full (`PECS_QUEUE_DROP_NEWEST`), keeping the strict lock-free SPSC contract. `PECS_QUEUE_DROP_OLDEST` is available but weakens it and is only valid in the single-threaded router contract.",
+          "The POSIX PAL (`pal/posix/pal_posix.c`, built as `pecs_pal_posix`) is what the host suites link, so a Linux edge relay is an ordinary process linking `pecs` plus your link callbacks. There is no shipped relay daemon: framing, transports and supervision are yours, exactly as on an MCU.",
+        ],
+      },
+      { type: "h2", text: "The knobs that bound a relay" },
+      {
+        type: "table",
+        head: ["Knob", "Default", "What it bounds"],
+        rows: [
+          ["`PECS_MAX_TTL`", "16", "Initial hop ceiling; a frame with TTL 0 is dropped as `POPOPX_ERR_TTL`"],
+          ["`PECS_MAX_LINKS`", "4", "Links per router"],
+          ["`PECS_MAX_ROUTES`", "16", "Routing table entries"],
+          ["`PECS_RX_QUEUE_BYTES`", "8192", "RX ring; power of two, 512..65536"],
+          ["`PECS_ROUTE_ADVERTISE_MS`", "30000", "Advert cadence; 0 disables adverts"],
+          ["`PECS_ROUTE_ADVERTISE_LIFETIME_MS`", "90000", "Learned-route age before `popopx_router_tick()` purges it"],
+          ["`PECS_ADVERT_RATE_MAX` / `_WINDOW_MS`", "8 / 1000", "Adverts accepted per ingress link before signature check; excess counted in `adverts_rate_limited`"],
+        ],
+      },
+      { type: "h2", text: "Signed adverts, pinned issuers" },
+      {
+        type: "p",
+        text: "v1.2.1 routers can sign route adverts as `POPOPX-PECS-ADVERT-v2`: the frame carries the origin Ed25519 key and a signature over the canonical route list, while metric bytes stay outside the signature because every relay bumps them. A router whose signer is installed sends the v2 frame first and a v1 copy for older nodes. On ingress, a v2 advert from the issuer pinned with `popopx_router_set_advert_issuer()` produces `TRUSTED` routes; everything else is a notice-level hint that never overrides `TRUSTED` or `STATIC` entries.",
+      },
+      {
+        type: "list",
+        items: [
+          "If your topology is fixed, pin your own relay and gateway keys as issuers and prefer static routes for next hops — trust becomes configuration, not gossip.",
+          "Metrics travel unauthenticated by design (each hop increments them), so they stay advisory: the distance is a hint, the end-to-end session is the fact.",
+          "Malformed adverts count in `dropped_malformed`, bad signatures in `adverts_sig_rejected`, rate-limit drops in `adverts_rate_limited`; monitor those counters on a self-hosted relay.",
+        ],
+      },
+      { type: "h2", text: "Hardening checklist" },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "Grant `PECS_CAP_RELAY` only where a node must forward; credential caps and `policy_caps` are ANDed, and the narrower side wins.",
+          "Keep `fail_closed = 1` and a fresh CRL on the relay itself: a revoked relay credential stops being trusted even if the node keeps forwarding bytes.",
+          "Pin the advert issuer(s); run `popopx_router_tick()` on a real monotonic clock so stale learned routes expire.",
+          "Watch `dropped_ttl`, `dropped_noroute`, `dropped_full`, `dropped_dup` and the advert counters — they separate a shrinking TTL budget from queue pressure and loops.",
+          "Assume availability is your problem: a relay can drop frames, so production topologies keep a redundant path or a direct fallback.",
+          "Isolate the relay's management plane from its forwarding links; it needs network position, not secrets — never give it identity keys of the endpoints.",
+        ],
+      },
+      {
+        type: "callout",
+        tone: "warn",
+        title: "Trust boundary, restated",
+        text: "Relay blindness is cryptographic, not total: payloads and keys stay hidden, but traffic patterns do not. A hostile relay can delay, drop or replay frames — the replay window and AEAD tags reject the replays, and the session reports what it can — but it cannot forge a frame the endpoints accept. Host the relay where you would host any other piece of your infrastructure.",
+      },
+      {
+        type: "p",
+        text: "The normative sources are `docs/en/d2d.md` (frames, router, adverts) and `docs/en/security.md` (threat model) in the SDK repository; the router counters are listed in the API chapter. This page is the site's integration walkthrough of a self-hosted edge relay.",
       },
     ],
   },

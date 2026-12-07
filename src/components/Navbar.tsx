@@ -7,6 +7,7 @@ import { ArrowUpRight, BrandMark, ChevronDown, MenuIcon } from "./Icons";
 
 const SECTION_IDS: SectionId[] = [
   "overview",
+  "releases",
   "how",
   "usecases",
   "value",
@@ -15,6 +16,7 @@ const SECTION_IDS: SectionId[] = [
   "trust",
   "examples",
   "quickstart",
+  "matrix",
   "docs",
 ];
 
