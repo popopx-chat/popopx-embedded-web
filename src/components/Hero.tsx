@@ -100,7 +100,7 @@ export function Hero() {
                 variant="glass"
                 size="lg"
                 icon={<Shield size={17} />}
-                onClick={() => scrollToSection("pecs")}
+                onClick={() => scrollToSection("pairing")}
               >
                 {t.hero.secondaryCta}
               </Button>

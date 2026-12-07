@@ -15,13 +15,15 @@ export const siteZh: SiteWithoutChapters = {
     suffix: "Embedded",
     links: [
       { id: "overview", label: "概览" },
-      { id: "value", label: "客户价值" },
-      { id: "capabilities", label: "能力" },
-      { id: "pecs", label: "PECS 标准" },
-      { id: "trust", label: "信任与基准" },
-      { id: "examples", label: "硬件" },
       { id: "quickstart", label: "快速开始" },
       { id: "docs", label: "文档" },
+      { id: "examples", label: "平台移植" },
+      { id: "pecs", label: "规范" },
+      {
+        id: "github",
+        label: "GitHub",
+        external: true,
+      },
     ],
     ecosystem: {
       label: "生态",
@@ -68,6 +70,8 @@ export const siteZh: SiteWithoutChapters = {
     language: "语言",
     languageOptions: { en: "EN", zh: "中文" },
     skipToContent: "跳到正文",
+    versionBadge: "PECS v1.2",
+    versionNote: "最新",
   },
   hero: {
     badge: "PECS v1.2 · MIT 许可 · 永久免费",
@@ -78,31 +82,31 @@ export const siteZh: SiteWithoutChapters = {
       "无需自建云后台：直接用 POPOPX Chat 手机 / 电脑端收发加密消息、远程控制设备、接收实时告警，还支持设备之间直连联动。",
     description:
       "把同一个 C11 SDK 烧进 ESP32、STM32、nRF52、RP2040 或 Linux 设备，板子就拥有自己的 Ed25519 身份。扫一次二维码与手机配对后，它就能通过 BLE、UART、CAN 或 IP 与你的 POPOPX Chat 或其他设备交换加密消息——没有云账号，也没有月费。",
-    primaryCta: "10 分钟开始",
-    secondaryCta: "阅读 PECS 标准",
+    primaryCta: "15 分钟上手",
+    secondaryCta: "2 分钟配对演示",
     tertiaryCta: "GitHub 加星",
     trustLine:
       "参考构建：ESP32-S3（ESP-IDF）· STM32F407 / H563（CMSIS）· nRF52840（Zephyr）· RP2040（Pico SDK）· POSIX。内置 PAL：FreeRTOS · Zephyr · 裸机。",
     stats: [
       {
-        value: "34 B",
-        label: "D2D 帧头",
-        sub: "冻结的线格式，AAD 绑定。",
-      },
-      {
         value: "0",
         label: "云依赖",
-        sub: "密钥、凭据与 CRL 都留在本地。",
+        sub: "密钥、凭据与 CRL 都留在设备本地。",
       },
       {
-        value: "3",
-        label: "次飞行 + 1 次绑定",
-        sub: "Noise XX：32 / 80 / 48 字节消息。",
+        value: "4",
+        label: "种 OS 适配",
+        sub: "FreeRTOS · Zephyr · 裸机 · POSIX。",
       },
       {
-        value: "MIT",
-        label: "OSI 许可",
-        sub: "无席位费，无单设备收费。",
+        value: "10+",
+        label: "芯片家族",
+        sub: "ESP32、STM32、nRF52、RP2040 等。",
+      },
+      {
+        value: "∞",
+        label: "无限设备",
+        sub: "没有席位费或单设备收费。",
       },
     ],
     passport: {
@@ -231,9 +235,57 @@ export const siteZh: SiteWithoutChapters = {
         example: "「PXFW v1.4.2 · 签名已验证 · 槽位 A → B」",
       },
     ],
-    cta: "10 分钟开始",
+    cta: "打开 15 分钟快速开始",
     footnote:
       "每个场景都用同一个 Ed25519 身份、同一张 PC 凭据和同样的 34 字节帧；手机端是 POPOPX Chat，中继可有可无。",
+  },
+  scenarios: {
+    eyebrow: "真实部署",
+    title: "这套 SDK 为三种现场而做。",
+    lead: "同一套协议，三种截然不同的约束。体积数字是 SDK CI 为仓库内示例固件设的预算——实测值加 3% 余量——不是营销数字。",
+    cards: [
+      {
+        id: "apartment",
+        tag: "智能公寓",
+        title: "断网也能继续的本地控制",
+        body: "ESP32-S3 温控器、门窗与水浸传感器通过 Wi-Fi 局域网或 BLE 与 POPOPX Chat 通信。上行链路断开时，定时与直接控制照常运行；告警排队，手机回来后补投。",
+        points: [
+          "手机 ↔ 设备走局域网或 BLE，路径中没有 broker",
+          "ESP32-S3 示例镜像 ≤ 268 KiB Flash / 72.4 KiB DIRAM",
+          "签名 OTA 复用同一条加密会话",
+        ],
+        metric: "≤ 268 KiB",
+        metricLabel: "ESP32-S3 镜像 Flash 上限（CI 预算）",
+      },
+      {
+        id: "factory",
+        tag: "工厂单元",
+        title: "无外网：CRL 缓存 + 产线直连",
+        body: "一台 STM32H5 控制器与其传感器组成直连 D2D 单元。网关只负责搬运签名 CRL，设备以 fail_closed 运行，因此过期或被篡改的列表会让单元停机，而不是悄悄降级。",
+        points: [
+          "ESP32 → STM32 直连，数据路径中没有网关",
+          "CRL 经签名、epoch 校验并本地持久化",
+          "STM32H5 示例镜像 ≤ 17.4 KiB Flash / 2.1 KiB RAM",
+        ],
+        metric: "≤ 17.4 KiB",
+        metricLabel: "STM32H5 镜像 Flash 上限（CMSIS，CI）",
+      },
+      {
+        id: "lab",
+        tag: "个人实验室",
+        title: "桌面上扫码配对，不需要控制台",
+        body: "RP2040 与 nRF52840 板子用手机扫码完成配对，然后在 32 字节以内的主题下发布传感器读数。台架构建使用 RAM 凭据存储；量产时换成 Flash 或安全元件。",
+        points: [
+          "RP2040 示例镜像 ≤ 87.7 KiB Flash / 27.2 KiB RAM",
+          "nRF52840（Zephyr）示例镜像 ≤ 43.6 KiB Flash / 38.7 KiB RAM",
+          "两块板共用同一套 popopx_pair 流程",
+        ],
+        metric: "≤ 43.6 KiB",
+        metricLabel: "nRF52840 镜像 Flash 上限（Zephyr，CI）",
+      },
+    ],
+    footnote:
+      "镜像体积为 SDK CI 的尺寸预算（run 47672691089 实测值 + 3% 上限），覆盖仓库内完整示例（含 OS/运行时）；它约束的是示例固件，不是逐功能保证。Core + Router 静态代码在 Cortex-M4 -Os 下实测 19,131 B + 8,504 B。",
   },
   topology: {
     eyebrow: "三层结构，两条路径",
@@ -1181,6 +1233,16 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     configurator: {
       title: "编译期包络构建器",
       lead: "调整真实的 PECS_* 配置项，头文件实时更新；低层估算汇总路由器、会话、凭据、CRL 与临时缓冲区，高层数字覆盖完整的 popopx 上下文。",
+      presetsLabel: "芯片预设",
+      presets: [
+        { id: "esp32s3", label: "ESP32-S3", meta: "Wi-Fi · 512 KiB SRAM" },
+        { id: "stm32h5", label: "STM32H5", meta: "Cortex-M33 · 640 KiB" },
+        { id: "nrf52840", label: "nRF52840", meta: "BLE · 256 KiB" },
+        { id: "rp2040", label: "RP2040", meta: "双核 M0+ · 264 KiB" },
+      ],
+      download: "下载 pecs_config.h",
+      downloadNote:
+        "下载内容就是上方显示的头文件本身——放进 include/popopx/，或把所在目录加入 include path 即可。",
       knobsLabel: "PECS 配置项",
       frameSize: {
         label: "PECS_MAX_FRAME_SIZE",
@@ -1228,80 +1290,238 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       "ESP32、STM32、nRF52840 与 RP2040 源码位于 examples/，四个固件目标全部在 CI 中编译。MCU 凭据演示使用自签发凭据，生产环境必须替换为机主签发。",
   },
   quickstart: {
-    eyebrow: "10 分钟快速开始",
-    title: "五次调用，发出签名数据包。",
-    lead: "不需要账号、控制台或证书机构。初始化节点、完成一次配对、连接对端、发布密封消息，然后驱动事件循环。",
-    stepsLabel: "高层 C API",
-    steps: [
+    eyebrow: "三条路径 · 一套 SDK",
+    title: "选一条路径，走到配对完成。",
+    lead: "Path A 烧录一个完整的 ESP32-S3 节点；Path B 用七次调用驱动高层 API；Path C 用七步 PAL 清单把 SDK 移植到新芯片。",
+    pathLabel: "选择路径",
+    paths: [
       {
-        id: "init",
-        api: "popopx_init",
-        title: "创建节点",
-        description:
-          "身份、传输、存储与时间回调都由你提供。上下文由调用方分配；SDK 不创建线程。",
-        note: "policy_caps 是叠加在凭据之上的第二层掩码。fail_closed 会在没有有效且新鲜 CRL 时拒绝启动。",
+        id: "a",
+        tab: "Path A · ESP32-S3 固件",
+        title: "8–12 分钟烧录一个完整节点",
+        summary:
+          "一个 ESP-IDF 应用，在同一颗芯片上跑两个 PECS 上下文：从 NVS 加载身份、自签发引导凭据、建立 Noise 会话并完成一次发布/订阅往返。真实硬件到手后，把回环传输换成 UART 或 BLE 即可。",
+        timeLabel: "典型耗时",
+        time: "8–12 分钟",
+        prereqLabel: "前置工具链",
+        prerequisites: [
+          "ESP-IDF v5.4+（`idf.py` 在 PATH 中）",
+          "ESP32-S3 DevKitC 或同等级开发板",
+          "USB 线与 115200 波特率的串口监视器",
+        ],
+        codeLabel: "完整固件",
+        successLabel: "预期串口输出",
+        successLog: `I (312) PECS: [PECS] identity ready on 0f3c1d9a77b0c245
+I (355) PECS: [PECS] session established
+I (356) PECS: [PECS] message on lamp: on`,
+        troubleshootLabel: "常见排查",
+        troubleshooting: [
+          {
+            symptom: "`idf.py: command not found`",
+            fix: "在同一 shell 中执行 `. $IDF_PATH/export.sh`，然后重试 `idf.py set-target esp32s3`。",
+          },
+          {
+            symptom: "NVS 报告没有空闲页",
+            fix: "先用 `idf.py erase-flash` 擦除一次，再执行 `idf.py flash monitor`。",
+          },
+          {
+            symptom: "没有出现 `[PECS] session established`",
+            fix: "握手超时。打印 `popopx_connect` 的返回码，并确认两份凭据都已签发。",
+          },
+          {
+            symptom: "监视器显示芯片型号不对",
+            fix: "`idf.py set-target esp32s3` 会写入 `sdkconfig`；换板后重新执行该命令或删除该文件。",
+          },
+        ],
+        note: "`examples/esp32` 是 CI 构建的温控器参考；这个文件是从 set-target 到会话验证的最短完整路径。",
       },
       {
-        id: "pair",
-        api: "popopx_pair",
-        title: "与机主手机配对",
-        description:
-          "设备发布签名的 0xB8 offer（popopx://pair），手机返回带 PC 凭据的 popopx://cred。SDK 验证签名、subject 绑定与有效期。",
-        note: "配对是首次启动步骤。配置了存储适配器时，学到的凭据会存到 PECS_STORE_KEY_PAIR。",
+        id: "b",
+        tab: "Path B · 高层 API",
+        title: "从复位到发布/订阅，七次调用",
+        summary:
+          "`include/popopx/popopx.h` 中的确切调用顺序：init → pair → connect → subscribe → publish → poll → deinit。复制文件、填入机主公钥与链路适配器，任何带 PAL 的目标都能跑。",
+        timeLabel: "典型耗时",
+        time: "12–18 分钟",
+        prereqLabel: "前置工具链",
+        prerequisites: [
+          "C11 编译器 + CMake（或任意构建系统）",
+          "已链接一套 PAL（POSIX、FreeRTOS、Zephyr 或裸机）",
+          "POPOPX Chat 打印的 32 字节机主公钥",
+        ],
+        codeLabel: "最小可运行节点",
+        successLabel: "预期输出",
+        successLog: `[PECS] scan: popopx://pair?v=1&d=...
+[PECS] scan: popopx://cred?v=1&c=...   (粘贴手机上的 URI)
+[PECS] peer up: 9a31b4e8d05c7f2c
+[PECS] message on lamp: on`,
+        troubleshootLabel: "常见排查",
+        troubleshooting: [
+          {
+            symptom: "`-12 POPOPX_ERR_CREDENTIAL`",
+            fix: "凭据不是由固定机主公钥签发，或 subject 指向了别的设备。重新配对并核对 `owner_pub`。",
+          },
+          {
+            symptom: "`-8 POPOPX_ERR_NOTFOUND`",
+            fix: "没有已存凭据或路由。先配对再 connect，并且存储适配器要全程存活。",
+          },
+          {
+            symptom: "`-14 POPOPX_ERR_WAIT`",
+            fix: "对端尚未回应时属正常。持续调用 `popopx_poll`，直到事件或真实错误出现。",
+          },
+          {
+            symptom: "`-7 POPOPX_ERR_TIME`",
+            fix: "带有效期的凭据遇到没有墙钟的板子。提供 `cfg.time`，或签发时令 `not_before = not_after = 0`。",
+          },
+        ],
+        note: "`popopx_pair` 会在二维码 bearer 上阻塞；其余全部由 `popopx_poll` 驱动。`popopx_deinit` 会擦除上下文，包括会话密钥。",
       },
       {
-        id: "connect",
-        api: "popopx_connect",
-        title: "连接对端",
-        description:
-          "运行 Noise_XX_25519_ChaChaPoly_SHA256、97 字节身份绑定，然后双向交换并验证 PC 凭据。",
-        note: "凭据参数传 NULL 可复用配对时学到的那份。直连对端不需要 Edge。",
-      },
-      {
-        id: "publish",
-        api: "popopx_publish",
-        title: "发布密封消息",
-        description:
-          "主题头（1 字节长度 + 1–32 字节主题）位于密文内部，因此中继与 34 字节帧格式完全不变。",
-        note: "popopx_subscribe 在本地登记主题；只有会话与凭据检查通过后消息才会送达。",
-      },
-      {
-        id: "poll",
-        api: "popopx_poll",
-        title: "驱动事件循环",
-        description:
-          "一个循环处理握手、凭据交换、会话与待处理事件。事件包括 PEER_UP、PEER_DOWN 与 MESSAGE。",
-        note: "payload 指针在下一次 poll 前有效；若要交给其他任务，请自行复制。",
+        id: "c",
+        tab: "Path C · 新平台移植",
+        title: "1–2 小时移植到新芯片",
+        summary:
+          "七个钩子加一个整帧传输。不需要 RTOS、堆或动态分配；同一份核心源码可跑在 32 位 MCU 与 POSIX 上。",
+        timeLabel: "典型耗时",
+        time: "1–2 小时",
+        prereqLabel: "前置工具链",
+        prerequisites: [
+          "目标 MCU 的交叉工具链",
+          "硬件随机数（或以其为种子的 CSPRNG）",
+          "能承载完整帧的 UART、BLE 或 CAN 链路",
+        ],
+        codeLabel: "PAL 骨架与目录",
+        successLabel: "预期自检输出",
+        successLog: `[PECS] pal: random 32/32 bytes · time_ms monotonic
+[PECS] selftest: header=34 offer=121 credential<=193 crl=760
+[PECS] selftest: Noise_XX + bind + seal/open ok
+[PECS] port ready`,
+        troubleshootLabel: "常见排查",
+        troubleshooting: [
+          {
+            symptom: "加密返回 `-6 POPOPX_ERR_CRYPTO`",
+            fix: "熵源缺失或没有填满整个缓冲区。任何短读都必须返回非零，绝不能回退到 `rand()`。",
+          },
+          {
+            symptom: "期限从不触发，或出现 `-7 POPOPX_ERR_TIME`",
+            fix: "`time_ms` 不单调或在 32 位处回绕。返回 64 位毫秒计数。",
+          },
+          {
+            symptom: "帧在路由器处被丢弃",
+            fix: "链路在交付分片。进入 `popopx_transport_receive` 前必须重组出恰好一条 D2D 帧；参考链路用 2 字节小端长度前缀。",
+          },
+          {
+            symptom: "重启后出现 `-18 POPOPX_ERR_CORRUPT`",
+            fix: "存储后端返回了截断的数据。检查 `read` 是否设置 `*len`，以及返回 `POPOPX_OK` 前写入是否已持久化。",
+          },
+        ],
+        note: "勾选进度只保存在本标签页；七步与文档中的 PAL 启动顺序一致。",
       },
     ],
-    guidesTitle: "三种集成方式",
-    guidesLead:
-      "同一套头文件，三种构建系统。三者都对应仓库内示例；Zephyr 标签面向 nrf52840dk。",
-    guides: [
-      {
-        id: "espidf",
-        label: "ESP-IDF",
-        title: "ESP-IDF",
-        description:
-          "把仓库作为组件加入，选择 PECS Kconfig 值，并提供整帧链路。Secure Boot 与 Flash 加密属于板级决策。",
-      },
-      {
-        id: "stm32",
-        label: "STM32 / CMSIS",
-        title: "STM32 / CMSIS",
-        description:
-          "获取固定版本 CMSIS，选择 f407 或 h563，用 CMake 构建。不需要 STM32Cube 或厂商 HAL。",
-      },
-      {
-        id: "zephyr",
-        label: "Zephyr",
-        title: "Zephyr",
-        description:
-          "从 examples/zephyr_nrf52 开始，或把 pecs 与 pecs_pal_zephyr 作为 Zephyr module 链接。仓库内目标为 nrf52840dk 构建，带 UART1 整帧链路与 RAM 凭据存储。",
-      },
-    ],
-    timeLabel: "典型耗时",
-    timeValue: "8–15 分钟",
+    checklist: {
+      title: "PAL 移植清单",
+      lead: "实现一个钩子就勾选一项。第七步的一致性自检就是验收门。",
+      progressLabel: "已完成",
+      steps: [
+        {
+          id: "entropy",
+          title: "熵源",
+          file: "pal.random",
+          description: "接入硬件 RNG，填满整个缓冲区并返回 0。缺失时加密会 fail-closed。",
+        },
+        {
+          id: "time",
+          title: "单调时间",
+          file: "pal.time_ms",
+          description: "返回 64 位单调毫秒，`session_timeout_ms` 与握手期限都依赖它。",
+        },
+        {
+          id: "transport",
+          title: "整帧传输",
+          file: "transport.send",
+          description: "每条完整 D2D 帧调用一次 send()；接收侧交回 `popopx_transport_receive()`。",
+        },
+        {
+          id: "storage",
+          title: "持久化存储",
+          file: "storage.read/write/erase",
+          description: "为 `pair`、`pair_used` 与 CRL 键实现三个调用。台架阶段用 `popopx_memstore` 即可。",
+        },
+        {
+          id: "install",
+          title: "安装 PAL",
+          file: "popopx_pal_set()",
+          description: "在第一次加密调用前安装，并且只链接一套 PAL 实现。",
+        },
+        {
+          id: "loop",
+          title: "帧循环与 poll",
+          file: "popopx_poll()",
+          description: "接收侧重组完整帧，运行 poll 循环；payload 在下一次调用前复制走。",
+        },
+        {
+          id: "conformance",
+          title: "一致性自检",
+          file: "tests/ · check-size.py",
+          description: "断言冻结尺寸（34 B 帧头、121 B 邀约、≤193 B 凭据、760 B CRL）并完成一次密封往返。",
+        },
+      ],
+      reset: "清除勾选",
+      templateTitle: "目录模板",
+      templateNote: "构建系统只需要 `include/` 与 `core/` 源码；板级代码放在 `ports/` 下。",
+    },
+    pairing: {
+      eyebrow: "配对闭环 · 设备 ↔ POPOPX CHAT",
+      title: "扫一次码，路径里再无云端。",
+      lead: "设备证明自己持有私钥，手机在本地签发凭据，设备离线完成验证。机主私钥始终不离开手机。",
+      stepsLabel: "四个步骤",
+      steps: [
+        {
+          id: "key",
+          index: "01",
+          title: "设备生成身份",
+          description: "首次启动时，板子用硬件熵生成 Ed25519 种子，并保存到 NVS、Flash 或安全元件。",
+          detail: "popopx_identity_generate()",
+        },
+        {
+          id: "offer",
+          index: "02",
+          title: "设备展示 popopx://pair",
+          description: "121 字节的签名邀约绑定设备公钥与一次性 nonce。POPOPX Chat 先验证 0xB8 自签名，再展示任何权限。",
+          detail: "popopx_pair_offer_create()",
+        },
+        {
+          id: "sign",
+          index: "03",
+          title: "手机本地签名，返回 popopx://cred",
+          description: "你选择 scope 与有效期。钱包用机主私钥签发二进制 PC 凭据；不上传任何内容。",
+          detail: "popopx_pair_respond()",
+        },
+        {
+          id: "verify",
+          index: "04",
+          title: "设备验证、入库、上线",
+          description: "发行方等于固定锚、subject 等于自身公钥、有效期成立且 nonce 未被重放。凭据持久化在 `pair` 下。",
+          detail: "popopx_pairing_complete() → ACTIVE",
+        },
+      ],
+      securityTitle: "量产硬件边界",
+      securityNote: "SDK 如实说明密钥能放在哪里。",
+      securityPoints: [
+        "Ed25519 种子会进入 RAM 参与 Noise 握手。安全元件可以通过 `popopx_signer` 让长期签名密钥不出芯片，但它无法替你计算 X25519。",
+        "Flash 加密、Secure Boot 与调试锁是板级决策；SDK 既不启用也不削弱它们。",
+        "配对是针对固定机主公钥的 TOFU（首次使用即信任）。量产时应预置信任锚，或带外核验。",
+        "不存在能为你的设备签发凭据的 broker、账号或厂商服务。",
+      ],
+      clientsTitle: "客户端状态，直说",
+      clientsNote: "协议与 SDK 已稳定。iOS 应用 v1.2.0 正在审核；Android 与 macOS 今天即可完成配对与吊销。",
+      clients: [
+        { name: "POPOPX Chat · iOS", status: "v1.2.0 — App Store 审核中", tone: "pending" },
+        { name: "POPOPX Chat · Android", status: "v1.2 — 可用", tone: "ready" },
+        { name: "POPOPX Chat · macOS", status: "v1.2 — 可用", tone: "ready" },
+        { name: "PECS 协议", status: "v1.2 — 线格式稳定", tone: "stable" },
+      ],
+    },
     provisioning: {
       badge: "配对 + 签名授权 · 实时演示",
       title: "不依赖云端，完成配对、授权与吊销。",
@@ -1451,13 +1671,31 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         "当前浏览器未开放 Web Crypto Ed25519，请使用最新版 Chrome、Edge、Firefox 或 Safari。",
     },
     footnote:
-      "演示使用真实 Web Crypto 原语，但模拟手机钱包。它不是生产密钥库，也不声称经过真实 BLE 协议栈传输。",
+      "Path A 与 Path C 都是自包含的台架方案：Path A 把两个 PECS 上下文放在同一颗芯片上，Path C 的自检会在任何射频工作之前核对冻结尺寸。下方的配对演示使用真实 Web Crypto，但手机钱包为模拟。",
   },
   docs: {
     eyebrow: "文档",
     title: "完整设计，连同所有配置项。",
-    lead: "架构、PECS v1.2 线格式契约、C API、存储与吊销指南，以及实测基准。中英双语，随 SDK 版本更新。",
+    lead: "架构、PECS v1.2 线格式契约、C API、移植指南、一致性表格与实测基准。中英双语，随 SDK 版本更新。",
     sidebarLabel: "章节",
+    groups: [
+      { id: "start", label: "快速开始" },
+      { id: "concepts", label: "核心概念" },
+      { id: "api", label: "API 参考" },
+      { id: "platforms", label: "平台移植" },
+      { id: "tools", label: "开发工具" },
+      { id: "conformance", label: "合规认证" },
+      { id: "security", label: "安全与威胁模型" },
+    ],
+    groupLabels: {
+      start: "快速开始",
+      concepts: "核心概念",
+      api: "API 参考",
+      platforms: "平台移植",
+      tools: "开发工具",
+      conformance: "合规认证",
+      security: "安全与威胁模型",
+    },
     searchPlaceholder: "搜索章节…",
     noResults: "没有匹配的章节。",
     chaptersLabel: "章",

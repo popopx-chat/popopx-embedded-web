@@ -1,9 +1,16 @@
 import { useMemo, useState } from "react";
 import { Slider } from "glisse";
 import { useSite } from "../i18n";
-import { buildConfigHeader, defaultConfig, estimateBudget, type ConfigState } from "../content/code";
+import type { ConfigPresetId } from "../content/types";
+import {
+  buildConfigHeader,
+  chipPresets,
+  defaultConfig,
+  estimateBudget,
+  type ConfigState,
+} from "../content/code";
 import { CodeBlock } from "./Code";
-import { Reset } from "./Icons";
+import { Download, Reset } from "./Icons";
 
 function Knob({
   label,
@@ -49,6 +56,7 @@ export function Configurator() {
   const { t } = useSite();
   const c = t.examples.configurator;
   const [cfg, setCfg] = useState<ConfigState>({ ...defaultConfig });
+  const [presetId, setPresetId] = useState<ConfigPresetId | null>(null);
   const budget = useMemo(() => estimateBudget(cfg), [cfg]);
   const header = useMemo(() => buildConfigHeader(cfg), [cfg]);
 
@@ -61,8 +69,26 @@ export function Configurator() {
       ? "border-amber-soft/25 bg-amber-soft/[0.06] text-amber-soft"
       : "border-[#ff7a8a]/30 bg-[#ff7a8a]/[0.07] text-[#ff9aa6]";
 
-  const set = <K extends keyof ConfigState>(key: K, value: ConfigState[K]) =>
+  const set = <K extends keyof ConfigState>(key: K, value: ConfigState[K]) => {
+    setPresetId(null);
     setCfg((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const applyPreset = (id: ConfigPresetId) => {
+    setPresetId(id);
+    setCfg({ ...chipPresets[id] });
+  };
+
+  const downloadHeader = () => {
+    const url = URL.createObjectURL(new Blob([header], { type: "text/x-c" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "pecs_config.h";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   return (
     <div className="glass-panel overflow-hidden rounded-3xl">
@@ -71,19 +97,63 @@ export function Configurator() {
           <h3 className="text-[16px] font-semibold tracking-tight text-white/92">{c.title}</h3>
           <p className="mt-1 max-w-xl text-[11.5px] leading-relaxed text-white/38">{c.lead}</p>
         </div>
-        <button
-          type="button"
-          onClick={() => setCfg({ ...defaultConfig })}
-          className="focus-ring inline-flex shrink-0 items-center gap-1.5 self-start rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 font-mono text-[10px] text-white/45 transition hover:border-white/20 hover:text-white/75 sm:self-auto"
-        >
-          <Reset size={12} />
-          {c.reset}
-        </button>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={downloadHeader}
+            className="focus-ring inline-flex items-center gap-1.5 rounded-full border border-brand-400/25 bg-brand-500/[0.09] px-3 py-1.5 font-mono text-[10px] text-brand-100/85 transition hover:border-brand-400/45 hover:text-brand-50"
+          >
+            <Download size={12} />
+            {c.download}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPresetId(null);
+              setCfg({ ...defaultConfig });
+            }}
+            className="focus-ring inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 font-mono text-[10px] text-white/45 transition hover:border-white/20 hover:text-white/75"
+          >
+            <Reset size={12} />
+            {c.reset}
+          </button>
+        </div>
       </div>
 
       <div className="grid gap-0 lg:grid-cols-[1.02fr_0.98fr]">
         <div className="border-b border-white/[0.06] p-5 sm:p-6 lg:border-b-0 lg:border-r">
-          <div className="mono-label !text-[9px]">{c.knobsLabel}</div>
+          <div className="mono-label !text-[9px]">{c.presetsLabel}</div>
+          <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
+            {c.presets.map((preset) => {
+              const active = preset.id === presetId;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => applyPreset(preset.id)}
+                  aria-pressed={active}
+                  className={`focus-ring rounded-xl border px-2.5 py-2 text-left transition ${
+                    active
+                      ? "border-brand-400/45 bg-brand-500/[0.12]"
+                      : "border-white/[0.07] bg-white/[0.022] hover:border-white/20 hover:bg-white/[0.04]"
+                  }`}
+                >
+                  <span
+                    className={`block font-mono text-[10.5px] ${
+                      active ? "text-brand-100" : "text-white/70"
+                    }`}
+                  >
+                    {preset.label}
+                  </span>
+                  <span className="mt-0.5 block truncate text-[9px] text-white/32">
+                    {preset.meta}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mono-label mt-5 !text-[9px]">{c.knobsLabel}</div>
           <div className="mt-1">
             <Knob
               label={c.frameSize.label}
@@ -226,7 +296,8 @@ export function Configurator() {
               className="h-full"
             />
           </div>
-          <p className="mt-3 text-[9.5px] leading-relaxed text-white/26">{c.note}</p>
+          <p className="mt-2 text-[9.5px] leading-relaxed text-white/38">{c.downloadNote}</p>
+          <p className="mt-2 text-[9.5px] leading-relaxed text-white/26">{c.note}</p>
         </div>
       </div>
     </div>

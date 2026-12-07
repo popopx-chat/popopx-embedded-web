@@ -1,16 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, SegmentedControl, Sheet } from "glisse";
 import { useSite } from "../i18n";
 import type { SectionId } from "../content/types";
 import { GITHUB_URL, scrollToSection } from "../lib/site";
-import {
-  ArrowUpRight,
-  BrandMark,
-  ChevronDown,
-  Github,
-  Globe,
-  MenuIcon,
-} from "./Icons";
+import { ArrowUpRight, BrandMark, ChevronDown, MenuIcon } from "./Icons";
 
 const SECTION_IDS: SectionId[] = [
   "overview",
@@ -54,97 +47,6 @@ function useActiveSection(): SectionId {
   }, []);
 
   return active;
-}
-
-function EcosystemMenu({ onNavigate }: { onNavigate?: () => void }) {
-  const { t } = useSite();
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: PointerEvent) => {
-      if (root.current && !root.current.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  return (
-    <div className="relative hidden xl:block" ref={root}>
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="focus-ring flex items-center gap-1.5 rounded-full px-3 py-2 text-[13px] font-medium text-white/62 transition hover:bg-white/[0.055] hover:text-white"
-      >
-        <Globe size={15} className="text-brand-300/80" />
-        {t.nav.ecosystem.label}
-        <ChevronDown
-          size={14}
-          className={`transition-transform duration-300 ${open ? "rotate-180" : ""}`}
-        />
-      </button>
-      <div
-        role="menu"
-        aria-label={t.nav.ecosystem.title}
-        className={`glass-panel-deep absolute right-0 top-full z-50 mt-2.5 w-[352px] origin-top-right rounded-2xl p-2 transition duration-200 ${
-          open
-            ? "pointer-events-auto translate-y-0 scale-100 opacity-100"
-            : "pointer-events-none -translate-y-1 scale-[0.98] opacity-0"
-        }`}
-        inert={!open}
-      >
-        <div className="px-3 pb-2 pt-2">
-          <div className="mono-label">{t.nav.ecosystem.title}</div>
-          <p className="mt-1 text-[12px] leading-relaxed text-white/45">{t.nav.ecosystem.note}</p>
-        </div>
-        <div className="space-y-0.5">
-          {t.nav.ecosystem.items.map((item) => (
-            <a
-              key={item.name}
-              role="menuitem"
-              href={item.url}
-              target="_blank"
-              rel="noreferrer noopener"
-              onClick={() => {
-                setOpen(false);
-                onNavigate?.();
-              }}
-              className="focus-ring group flex items-start gap-3 rounded-xl px-3 py-2.5 transition hover:bg-white/[0.07]"
-            >
-              <span className="mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-[11px] text-brand-200">
-                {item.name.slice(0, 1).toUpperCase()}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2">
-                  <span className="text-[13px] font-medium text-white/90">{item.name}</span>
-                  <span className="chip !px-1.5 !py-0 !text-[9px] !leading-4 text-brand-200/80">
-                    {item.tag}
-                  </span>
-                </span>
-                <span className="mt-0.5 block truncate text-[11.5px] text-white/40">
-                  {item.description}
-                </span>
-              </span>
-              <ArrowUpRight
-                size={14}
-                className="mt-1 shrink-0 text-white/25 transition group-hover:text-brand-300"
-              />
-            </a>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
 }
 
 export function Navbar() {
@@ -200,6 +102,20 @@ export function Navbar() {
             className="ml-1 hidden items-center gap-0 xl:flex xl:ml-2"
           >
             {t.nav.links.map((link) => {
+              if (link.external) {
+                return (
+                  <a
+                    key={link.id}
+                    href={GITHUB_URL}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="focus-ring inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-2 text-[12.5px] font-medium text-white/58 transition hover:bg-white/[0.04] hover:text-white/90 xl:px-3 xl:text-[13px]"
+                  >
+                    {link.label}
+                    <ArrowUpRight size={12} className="text-white/30" />
+                  </a>
+                );
+              }
               const current = active === link.id;
               return (
                 <a
@@ -207,7 +123,7 @@ export function Navbar() {
                   href={`#${link.id}`}
                   onClick={(event) => {
                     event.preventDefault();
-                    go(link.id);
+                    go(link.id as SectionId);
                   }}
                   aria-current={current ? "true" : undefined}
                   className={`focus-ring relative whitespace-nowrap rounded-full px-2.5 py-2 text-[12.5px] font-medium transition xl:px-3 xl:text-[13px] ${
@@ -226,17 +142,16 @@ export function Navbar() {
           </nav>
 
           <div className="ml-auto flex items-center gap-1.5">
-            <EcosystemMenu />
-            <a
-              href={GITHUB_URL}
-              target="_blank"
-              rel="noreferrer noopener"
-              aria-label="GitHub repository"
-              title={t.nav.github}
-              className="focus-ring hidden h-9 w-9 place-items-center rounded-full text-white/55 transition hover:bg-white/[0.065] hover:text-white 2xl:grid"
+            <span
+              className="hidden items-center gap-1.5 rounded-full border border-brand-400/25 bg-brand-500/[0.08] px-2.5 py-1.5 lg:inline-flex"
+              title={t.nav.versionNote}
             >
-              <Github size={18} />
-            </a>
+              <span className="h-1 w-1 rounded-full bg-signal-400" />
+              <span className="font-mono text-[10px] tracking-[0.08em] text-brand-100/90">
+                {t.nav.versionBadge}
+              </span>
+              <span className="font-mono text-[9px] text-white/30">{t.nav.versionNote}</span>
+            </span>
             <SegmentedControl
               className="hidden sm:flex"
               size="sm"
@@ -271,27 +186,39 @@ export function Navbar() {
         <div className="space-y-5 px-5 pb-10 pt-2">
           <p className="-mt-1 text-[12.5px] leading-relaxed text-white/45">{t.nav.menuDescription}</p>
           <nav aria-label="Mobile" className="overflow-hidden rounded-2xl border border-white/[0.08]">
-            {t.nav.links.map((link, index) => (
-              <a
-                key={link.id}
-                href={`#${link.id}`}
-                onClick={(event) => {
-                  event.preventDefault();
-                  go(link.id);
-                }}
-                className={`focus-ring flex items-center justify-between px-4 py-3.5 transition hover:bg-white/[0.06] ${
-                  index > 0 ? "border-t border-white/[0.06]" : ""
-                }`}
-              >
-                <span className="flex items-baseline gap-3">
-                  <span className="font-mono text-[10px] text-brand-300/70">
-                    0{index + 1}
+            {t.nav.links.map((link, index) => {
+              const external = link.external ? { href: GITHUB_URL, target: "_blank", rel: "noreferrer noopener" } : {};
+              return (
+                <a
+                  key={link.id}
+                  href={link.external ? GITHUB_URL : `#${link.id}`}
+                  {...external}
+                  onClick={
+                    link.external
+                      ? () => setMenuOpen(false)
+                      : (event) => {
+                          event.preventDefault();
+                          go(link.id as SectionId);
+                        }
+                  }
+                  className={`focus-ring flex items-center justify-between px-4 py-3.5 transition hover:bg-white/[0.06] ${
+                    index > 0 ? "border-t border-white/[0.06]" : ""
+                  }`}
+                >
+                  <span className="flex items-baseline gap-3">
+                    <span className="font-mono text-[10px] text-brand-300/70">
+                      0{index + 1}
+                    </span>
+                    <span className="text-[14px] font-medium text-white/85">{link.label}</span>
                   </span>
-                  <span className="text-[14px] font-medium text-white/85">{link.label}</span>
-                </span>
-                <ChevronDown size={15} className="-rotate-90 text-white/25" />
-              </a>
-            ))}
+                  {link.external ? (
+                    <ArrowUpRight size={14} className="text-white/30" />
+                  ) : (
+                    <ChevronDown size={15} className="-rotate-90 text-white/25" />
+                  )}
+                </a>
+              );
+            })}
           </nav>
 
           <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4">
@@ -323,15 +250,11 @@ export function Navbar() {
                 { value: "zh", label: t.nav.languageOptions.zh },
               ]}
             />
-            <a
-              href={GITHUB_URL}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="focus-ring inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-2 text-[12.5px] text-white/70 transition hover:bg-white/[0.08] hover:text-white"
-            >
-              <Github size={15} />
-              {t.nav.github}
-            </a>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-400/25 bg-brand-500/[0.08] px-3 py-1.5">
+              <span className="h-1 w-1 rounded-full bg-signal-400" />
+              <span className="font-mono text-[11px] text-brand-100/90">{t.nav.versionBadge}</span>
+              <span className="font-mono text-[10px] text-white/30">{t.nav.versionNote}</span>
+            </span>
           </div>
         </div>
       </Sheet>

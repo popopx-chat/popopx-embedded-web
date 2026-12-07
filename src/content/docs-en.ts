@@ -4,6 +4,7 @@ export const docsEn: DocChapter[] = [
   {
     id: "architecture",
     number: "01",
+    group: "concepts",
     title: "Architecture whitepaper",
     subtitle: "Identity on the phone, verification on the device, the Edge optional.",
     readTime: "9 min",
@@ -146,6 +147,7 @@ popopx_credential_issue(&owner, &cred, cred_buf, sizeof(cred_buf),
   {
     id: "pecs",
     number: "02",
+    group: "concepts",
     title: "PECS v1.2 wire format",
     subtitle: "Frames, Noise messages, control payloads, credentials, CRLs and pairing URIs.",
     readTime: "13 min",
@@ -364,6 +366,7 @@ if (rc == POPOPX_OK) {
   {
     id: "api",
     number: "03",
+    group: "api",
     title: "C API and integration",
     subtitle: "The high-level popopx.h flow and the low-level PECS entry points.",
     readTime: "16 min",
@@ -750,7 +753,8 @@ link_uart_start(&router);               /* u16-LE length + frame */`,
   },
   {
     id: "security",
-    number: "04",
+    number: "08",
+    group: "security",
     title: "Security model and storage",
     subtitle: "Trust anchors, startup gates, revocation, entropy and the honest hardware boundary.",
     readTime: "14 min",
@@ -933,6 +937,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
   {
     id: "mobile",
     number: "05",
+    group: "platforms",
     title: "Mobile profile: BLE GATT and UART",
     subtitle: "Whole-frame transports, the authorization gate, and the POPOPX Chat pairing and revocation loop.",
     readTime: "8 min",
@@ -1036,6 +1041,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
   {
     id: "benchmarks",
     number: "06",
+    group: "tools",
     title: "Benchmarks and platform notes",
     subtitle: "Measured host numbers, v1.0 code sizes, and what to re-measure on your board.",
     readTime: "9 min",
@@ -1126,6 +1132,292 @@ printf("handshake avg: %.3f ms\\n", (double)(t1 - t0) / N / 1000.0);`,
         tone: "success",
         title: "What to put in your datasheet",
         text: "Quote the SDK revision, compiler, optimization, CPU, clock, cache and crypto backend with every number. If a value was not measured on the shipping target, label it as an estimate or leave it out.",
+      },
+    ],
+  },
+  {
+    id: "getting-started",
+    number: "00",
+    group: "start",
+    title: "Getting started",
+    subtitle: "Three paths from zero to a paired, publishing node.",
+    readTime: "6 min",
+    updated: "2026-12-07",
+    blocks: [
+      {
+        type: "p",
+        text: "You do not need a POPOPX account, a cloud project or a certificate authority to run this SDK. Pick the path that matches the hardware in front of you, finish it, then come back for the concept chapters.",
+      },
+      { type: "h2", text: "Pick a path" },
+      {
+        type: "table",
+        head: ["Path", "Time", "You end up with"],
+        rows: [
+          ["A · ESP32-S3 firmware", "8–12 min", "A flashed board printing `[PECS] session established`"],
+          ["B · high-level API", "12–18 min", "A host or MCU binary that pairs once and publishes"],
+          ["C · new platform port", "1–2 h", "A PAL that passes the frozen-size self-test"],
+        ],
+      },
+      { type: "h2", text: "Path A — flash the ESP32-S3 example" },
+      {
+        type: "code",
+        lang: "bash",
+        title: "terminal",
+        code: `git clone https://github.com/popopx-chat/popopx-embedded
+cd popopx-embedded/examples/esp32
+. $IDF_PATH/export.sh
+idf.py set-target esp32s3
+idf.py build flash monitor`,
+      },
+      {
+        type: "p",
+        text: "The example keeps two PECS contexts on one chip and connects them over a loopback transport, so the first session needs no second board and no phone. When both peers report PEER_UP you should see `[PECS] session established`, followed by a message on the `lamp` topic. Replace the loopback with the UART link in `main/link_uart.c` when a second node is available.",
+      },
+      {
+        type: "callout",
+        tone: "info",
+        title: "If the build stops early",
+        text: "Run `idf.py erase-flash` once, confirm the target is esp32s3, and check that both credential buffers fit — the PC credential is capped at 193 bytes.",
+      },
+      { type: "h2", text: "Path B — the seven calls" },
+      {
+        type: "p",
+        text: "`include/popopx/popopx.h` defines the whole high-level flow. The order below is not decorative; pairing must persist a credential before connect can present it.",
+      },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "`popopx_init` — install identity, transport, storage, policy caps and the trust anchor.",
+          "`popopx_pair` — show the 121-byte 0xB8 offer, wait for `popopx://cred`, verify and persist.",
+          "`popopx_connect` — run Noise_XX with the peer; pass NULL to reuse the paired credential.",
+          "`popopx_subscribe` — register a 1–32 byte topic filter locally.",
+          "`popopx_publish` — seal a topic-prefixed payload into 34-byte D2D frames.",
+          "`popopx_poll` — drive handshakes, deadlines and the event queue until PEER_UP / MESSAGE.",
+          "`popopx_deinit` — wipe the context, including session keys and credentials.",
+        ],
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "order matters",
+        code: `popopx h;
+popopx_init(&h, &cfg);
+popopx_pair(&h, &qr_bearer, 60000);   /* once, first boot */
+popopx_connect(&h, friend_pub, NULL, 0);
+popopx_subscribe(&h, "lamp");
+popopx_publish(&h, "lamp", "on", 2);
+popopx_event ev;
+while (popopx_poll(&h, &ev) == POPOPX_OK) {
+    if (ev.type == POPOPX_EVENT_MESSAGE) { /* copy ev.payload */ }
+}
+popopx_deinit(&h);`,
+      },
+      { type: "h2", text: "Path C — port the PAL" },
+      {
+        type: "p",
+        text: "A port is four PAL hooks (`time_ms`, `random`, `lock`/`unlock`, `log`), one whole-frame `transport.send`, and a `popopx_storage` implementation. Start from `ports/` and read the dedicated porting chapter before writing radio code.",
+      },
+      {
+        type: "callout",
+        tone: "warn",
+        title: "The gate is size, not opinion",
+        text: "Before you trust a port, assert the frozen wire sizes (34 B header, 121 B offer, ≤193 B credential, 760 B CRL) and run one sealed round trip on the target. A port that cannot pass the self-test is not a port.",
+      },
+      { type: "h2", text: "After the first session" },
+      {
+        type: "list",
+        items: [
+          "Read the architecture chapter to see what the relay can and cannot observe.",
+          "Keep the owner key on the phone; issue credentials with the narrowest scopes and shortest window that work.",
+          "Use the resource tuner to pick frame, queue and route budgets for your part, then re-measure static RAM.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "ports",
+    number: "04",
+    group: "platforms",
+    title: "Porting guide: the PAL contract",
+    subtitle: "Four hooks, one whole-frame transport, and the storage adapter you must not fake.",
+    readTime: "8 min",
+    updated: "2026-12-07",
+    blocks: [
+      {
+        type: "p",
+        text: "The core never calls an OS. Time, entropy, locks and logging enter through a single `popopx_pal` vtable; frames enter and leave through a `popopx_transport`; credentials and the CRL persist through `popopx_storage`. A port is done when those three contracts are honest.",
+      },
+      { type: "h2", text: "The four PAL hooks" },
+      {
+        type: "table",
+        head: ["Hook", "Contract", "Failure mode if wrong"],
+        rows: [
+          ["`time_ms`", "64-bit monotonic milliseconds; NULL allowed only if you never use deadlines", "Handshake timeouts never fire, or `POPOPX_ERR_TIME`"],
+          ["`random`", "Fill the whole buffer, return 0; any other value is a severe failure", "Weak keys; crypto returns `POPOPX_ERR_CRYPTO`"],
+          ["`lock` / `unlock`", "Mutual exclusion around shared sessions; NULL is a no-op", "Corrupted session state under preemption"],
+          ["`log`", "Non-NUL-terminated message plus length", "Nothing breaks; you just lose diagnostics"],
+        ],
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/pecs_pal.h",
+        code: `typedef struct popopx_pal {
+    uint64_t (*time_ms)(void *ctx);
+    int (*random)(void *ctx, uint8_t *buf, size_t len);
+    void (*lock)(void *ctx);
+    void (*unlock)(void *ctx);
+    void (*log)(void *ctx, int level, const char *msg, size_t len);
+    void *ctx;
+} popopx_pal;
+
+void popopx_pal_set(const popopx_pal *pal);`,
+      },
+      {
+        type: "p",
+        text: "Ships four ready-made PALs: `popopx_pal_posix`, `popopx_pal_freertos`, `popopx_pal_zephyr` and `popopx_pal_baremetal`. The bare-metal one needs a hardware entropy callback and a tick source installed with `popopx_pal_baremetal_set_entropy` and `popopx_pal_baremetal_set_time` before the first crypto call.",
+      },
+      { type: "h2", text: "The transport is one send, whole frames only" },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/transport.h",
+        code: `typedef struct popopx_transport {
+    int (*send)(void *ctx, uint8_t link, const uint8_t *frame, size_t len);
+    void *ctx;
+} popopx_transport;`,
+      },
+      {
+        type: "p",
+        text: "The SDK hands you exactly one complete D2D frame per call. If your radio delivers fragments, reassemble them in the adapter and inject only whole frames through `popopx_transport_receive(h, link, frame, len)`. The reference links use a 2-byte little-endian length prefix; BLE adapters must handle MTU fragmentation themselves.",
+      },
+      { type: "h2", text: "Storage: three calls, durable or honest" },
+      {
+        type: "p",
+        text: "`read` returns `POPOPX_ERR_NOTFOUND` for a key that was never written, `POPOPX_ERR_BUFFER` when the destination is too small, and sets `*len` on success. `write` returns `POPOPX_OK` only after the bytes are durable; `erase` treats an absent key as success. The SDK persists `pair`, `pair_used` and the CRL slots (`crl_a`, `crl_b`, `crl_commit`).",
+      },
+      {
+        type: "callout",
+        tone: "warn",
+        title: "Do not fake durability",
+        text: "Returning `POPOPX_OK` before the flash write completes turns a reboot into a corrupt credential or a lost revocation epoch. `popopx_memstore` is a bench tool, not a production store.",
+      },
+      { type: "h2", text: "Bring-up order" },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "Build the core with a host PAL and run the test suite. If the host fails, the port is not the problem yet.",
+          "Implement `random` first and prove it fills 32 bytes under a logic analyzer or a known-answer test.",
+          "Implement `time_ms` and prove monotonicity across a 32-bit boundary.",
+          "Implement `transport.send` and loop back one frame into `popopx_transport_receive`.",
+          "Implement storage and prove read-after-write survives a power cycle.",
+          "Install the PAL with `popopx_pal_set` before any PECS call, then run one sealed round trip.",
+          "Record flash and static RAM with the target size tool; do not quote host numbers.",
+        ],
+      },
+      {
+        type: "callout",
+        tone: "success",
+        title: "Reference ports",
+        text: "`examples/esp32`, `examples/stm32`, `examples/zephyr_nrf52`, `examples/rp2040` and the POSIX host build all compile in CI. Copy the closest one rather than starting from an empty file.",
+      },
+    ],
+  },
+  {
+    id: "conformance",
+    number: "07",
+    group: "conformance",
+    title: "Conformance: errors, caps and frozen sizes",
+    subtitle: "The tables a port and a product must satisfy before claiming PECS v1.2.",
+    readTime: "5 min",
+    updated: "2026-12-07",
+    blocks: [
+      {
+        type: "p",
+        text: "PECS conformance is deliberately mechanical: every function returns one of nineteen status codes, capability bits are a fixed four-bit mask, and the wire sizes are frozen by `static_assert`. If a build disagrees with any table here, it is not PECS v1.2.",
+      },
+      { type: "h2", text: "Status codes" },
+      {
+        type: "table",
+        head: ["Code", "Name", "Meaning"],
+        rows: [
+          ["0", "`POPOPX_OK`", "Success"],
+          ["-1", "`POPOPX_ERR_ARG`", "NULL pointer or malformed argument"],
+          ["-2", "`POPOPX_ERR_STATE`", "Call not valid in the current state"],
+          ["-3", "`POPOPX_ERR_AUTH`", "AEAD tag or signature verification failed"],
+          ["-4", "`POPOPX_ERR_REPLAY`", "Anti-replay window rejected the frame"],
+          ["-5", "`POPOPX_ERR_BUFFER`", "Output buffer too small"],
+          ["-6", "`POPOPX_ERR_CRYPTO`", "Entropy missing or DH yielded zero"],
+          ["-7", "`POPOPX_ERR_TIME`", "Credential outside its validity window"],
+          ["-8", "`POPOPX_ERR_NOTFOUND`", "Route or entry missing"],
+          ["-9", "`POPOPX_ERR_TTL`", "Frame TTL exhausted"],
+          ["-10", "`POPOPX_ERR_FULL`", "Ring or table capacity exhausted"],
+          ["-11", "`POPOPX_ERR_EMPTY`", "Queue empty"],
+          ["-12", "`POPOPX_ERR_CREDENTIAL`", "Credential malformed or untrusted"],
+          ["-13", "`POPOPX_ERR_BINDING`", "Identity proof does not match the session"],
+          ["-14", "`POPOPX_ERR_WAIT`", "Peer input needed before the next step"],
+          ["-15", "`POPOPX_ERR_VERSION`", "Image or version policy rejected the input"],
+          ["-16", "`POPOPX_ERR_ERASED`", "Context destroyed after an integrity failure"],
+          ["-17", "`POPOPX_ERR_TIMEOUT`", "Handshake or bind deadline expired"],
+          ["-18", "`POPOPX_ERR_CORRUPT`", "Persisted data failed integrity checks"],
+          ["-19", "`POPOPX_ERR_IO`", "Storage backend I/O failure"],
+        ],
+      },
+      {
+        type: "callout",
+        tone: "info",
+        title: "What the authorization gate adds",
+        text: "`popopx_authorization_check` maps a bad signature, subject mismatch or revoked serial to `-12`, a missing wall clock for a time-windowed credential to `-7`, and a missing list under `fail_closed` to `-8`. Every refusal except `-1` bumps `authz_denied`.",
+      },
+      { type: "h2", text: "Capability bits" },
+      {
+        type: "table",
+        head: ["Bit", "Name", "Grants"],
+        rows: [
+          ["1 << 0", "`PECS_CAP_MESSAGE`", "Send and receive encrypted messages"],
+          ["1 << 1", "`PECS_CAP_ROUTE`", "Act as a forwarding node"],
+          ["1 << 2", "`PECS_CAP_RELAY`", "Accept multi-hop traffic"],
+          ["1 << 3", "`PECS_CAP_PAIR`", "Issue pairing credentials"],
+        ],
+      },
+      {
+        type: "p",
+        text: "Credential caps and the local `policy_caps` mask are ANDed. A credential that grants `MESSAGE | RELAY` on a node configured with `MESSAGE` can message but not relay; the narrower side always wins.",
+      },
+      { type: "h2", text: "Frozen wire sizes" },
+      {
+        type: "table",
+        head: ["Artifact", "Size", "Enforced by"],
+        rows: [
+          ["D2D header", "34 B", "`static_assert(PECS_D2D_HEADER_SIZE == 34)`"],
+          ["Credential header", "97 B", "`static_assert(PECS_CRED_HEADER_SIZE == 97)`"],
+          ["Credential maximum", "193 B", "`static_assert(PECS_CRED_MAX_SIZE == 193)`"],
+          ["Pairing offer", "121 B", "0xB8 self-signed offer parser"],
+          ["CRL maximum (16 entries)", "760 B", "56 B header + 16 × 40 B + 64 B signature"],
+          ["Default whole frame", "1024 B", "`PECS_MAX_FRAME_SIZE`"],
+          ["Default max plaintext", "966 B", "1024 − 34 header − 16 tag − 8 topic allowance"],
+        ],
+      },
+      { type: "h2", text: "The conformance gate" },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "Build with C11 and the project headers; no warnings from `include/popopx/`.",
+          "Pass the host test suite (`tests/`) on the exact revision you ship.",
+          "Assert every frozen size at compile time and at runtime in your self-test.",
+          "Complete one Noise_XX handshake, one credential exchange and one sealed round trip on the target.",
+          "Reject a tampered AEAD tag, a replayed frame, an expired credential and a revoked serial.",
+          "Record flash and static RAM with your target toolchain and archive the map file with the release.",
+        ],
+      },
+      {
+        type: "callout",
+        tone: "warn",
+        title: "What conformance does not mean",
+        text: "Passing these gates does not certify your radio stack, your key storage or your product security. It proves the PECS bytes and state machine are implemented as specified — nothing more.",
       },
     ],
   },

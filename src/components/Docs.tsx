@@ -157,7 +157,10 @@ function DocBody({ chapter }: { chapter: DocChapter }) {
 export function Docs() {
   const { t } = useSite();
   const d = t.docs;
-  const chapters = d.chapters;
+  const chapters = useMemo(
+    () => [...d.chapters].sort((a, b) => a.number.localeCompare(b.number)),
+    [d.chapters],
+  );
   const [activeId, setActiveId] = useState(() => chapterFromHash(chapters) ?? chapters[0].id);
   const [query, setQuery] = useState("");
   const readerRef = useRef<HTMLDivElement | null>(null);
@@ -269,8 +272,19 @@ export function Docs() {
                   />
                 </div>
                 <div className="mono-label px-1 pb-1.5 pt-1">{d.chaptersLabel}</div>
-                <nav aria-label={d.sidebarLabel} className="space-y-0.5">
-                  {filtered.map(chapterButton)}
+                <nav aria-label={d.sidebarLabel} className="space-y-2.5">
+                  {d.groups.map((group) => {
+                    const items = filtered.filter((item) => item.group === group.id);
+                    if (items.length === 0) return null;
+                    return (
+                      <div key={group.id}>
+                        <div className="px-1 pb-1 font-mono text-[8.5px] uppercase tracking-[0.14em] text-white/25">
+                          {group.label}
+                        </div>
+                        <div className="space-y-0.5">{items.map(chapterButton)}</div>
+                      </div>
+                    );
+                  })}
                 </nav>
                 {filtered.length === 0 ? (
                   <p className="px-2 py-3 text-[11px] text-white/32">{d.noResults}</p>
@@ -319,6 +333,9 @@ export function Docs() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full border border-brand-400/25 bg-brand-500/[0.1] px-2.5 py-1 font-mono text-[9.5px] text-brand-200">
                     {d.chapterLabel} {chapter.number}
+                  </span>
+                  <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[9.5px] text-white/42">
+                    {d.groupLabels[chapter.group]}
                   </span>
                   <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[9.5px] text-white/42">
                     {d.updatedLabel} · {chapter.updated}

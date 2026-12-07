@@ -5,6 +5,7 @@ import { Navbar } from "./components/Navbar";
 import { Hero } from "./components/Hero";
 import { HowItWorks } from "./components/HowItWorks";
 import { UseCases } from "./components/UseCases";
+import { Scenarios } from "./components/Scenarios";
 import { Topology } from "./components/Topology";
 import { Value } from "./components/Value";
 import { Capabilities, Comparison } from "./components/Comparison";
@@ -66,6 +67,7 @@ export function App() {
         <Hero />
         <HowItWorks />
         <UseCases />
+        <Scenarios />
         <Topology />
         <Value />
         <Capabilities />

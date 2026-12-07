@@ -304,6 +304,14 @@ export const FileCode = (p: IconProps) => (
   </Icon>
 );
 
+export const Download = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 3.5v11" />
+    <path d="m7.8 10.5 4.2 4.2 4.2-4.2" />
+    <path d="M4.5 16.8v2.2a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-2.2" />
+  </Icon>
+);
+
 export const Zap = (p: IconProps) => (
   <Icon {...p}>
     <path d="M13.2 2.8 5.5 13.4h5.2l-.9 7.8 7.7-10.6h-5.2l.9-7.8Z" />

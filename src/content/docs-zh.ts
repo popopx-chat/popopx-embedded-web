@@ -4,6 +4,7 @@ export const docsZh: DocChapter[] = [
   {
     id: "architecture",
     number: "01",
+    group: "concepts",
     title: "架构白皮书",
     subtitle: "身份在手机，验证在设备，Edge 是可选项。",
     readTime: "9 分钟",
@@ -146,6 +147,7 @@ popopx_credential_issue(&owner, &cred, cred_buf, sizeof(cred_buf),
   {
     id: "pecs",
     number: "02",
+    group: "concepts",
     title: "PECS v1.2 线格式",
     subtitle: "帧、Noise 消息、控制载荷、凭证、CRL 与配对 URI。",
     readTime: "13 分钟",
@@ -364,6 +366,7 @@ if (rc == POPOPX_OK) {
   {
     id: "api",
     number: "03",
+    group: "api",
     title: "C API 与集成",
     subtitle: "高层 popopx.h 流程与低层 PECS 入口点。",
     readTime: "16 分钟",
@@ -750,7 +753,8 @@ link_uart_start(&router);               /* u16-LE 长度 + 帧 */`,
   },
   {
     id: "security",
-    number: "04",
+    number: "08",
+    group: "security",
     title: "安全模型与存储",
     subtitle: "信任锚、启动门槛、撤销、熵源，以及诚实的硬件边界。",
     readTime: "14 分钟",
@@ -933,6 +937,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
   {
     id: "mobile",
     number: "05",
+    group: "platforms",
     title: "移动端档案：BLE GATT 与 UART",
     subtitle: "整帧传输、授权门禁，以及与 POPOPX Chat 的配对与撤销闭环。",
     readTime: "8 分钟",
@@ -1036,6 +1041,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
   {
     id: "benchmarks",
     number: "06",
+    group: "tools",
     title: "基准与平台说明",
     subtitle: "实测主机数据、v1.0 代码尺寸，以及在你的板子上要重测什么。",
     readTime: "9 分钟",
@@ -1126,6 +1132,292 @@ printf("handshake avg: %.3f ms\\n", (double)(t1 - t0) / N / 1000.0);`,
         tone: "success",
         title: "写进数据手册的内容",
         text: "每个数字都要同时给出 SDK 版本、编译器、优化级别、CPU、主频、缓存与密码后端。没有在出货目标上实测的值，请标注为估算，或干脆不写。",
+      },
+    ],
+  },
+  {
+    id: "getting-started",
+    number: "00",
+    group: "start",
+    title: "快速开始",
+    subtitle: "三条路径，从零走到已配对、可发布消息的节点。",
+    readTime: "6 分钟",
+    updated: "2026-12-07",
+    blocks: [
+      {
+        type: "p",
+        text: "运行这套 SDK 不需要 POPOPX 账号、云项目或证书机构。先挑一条与你桌面硬件匹配的路径跑通，再回来读概念章节。",
+      },
+      { type: "h2", text: "选择路径" },
+      {
+        type: "table",
+        head: ["路径", "耗时", "最终状态"],
+        rows: [
+          ["A · ESP32-S3 固件", "8–12 分钟", "板子打印 `[PECS] session established`"],
+          ["B · 高层 API", "12–18 分钟", "主机或 MCU 程序完成配对并发布消息"],
+          ["C · 新平台移植", "1–2 小时", "通过冻结尺寸自检的 PAL"],
+        ],
+      },
+      { type: "h2", text: "Path A —— 烧录 ESP32-S3 示例" },
+      {
+        type: "code",
+        lang: "bash",
+        title: "终端",
+        code: `git clone https://github.com/popopx-chat/popopx-embedded
+cd popopx-embedded/examples/esp32
+. $IDF_PATH/export.sh
+idf.py set-target esp32s3
+idf.py build flash monitor`,
+      },
+      {
+        type: "p",
+        text: "示例在同一颗芯片上保留两个 PECS 上下文，并通过回环传输相连，因此第一次会话不需要第二块板，也不需要手机。两端都报告 PEER_UP 后，应看到 `[PECS] session established`，随后是 `lamp` 主题上的消息。有第二个节点时，把回环换成 `main/link_uart.c` 中的 UART 链路。",
+      },
+      {
+        type: "callout",
+        tone: "info",
+        title: "如果构建提前停止",
+        text: "先执行一次 `idf.py erase-flash`，确认 target 是 esp32s3，并检查两个凭据缓冲区是否放得下——PC 凭据上限为 193 字节。",
+      },
+      { type: "h2", text: "Path B —— 七次调用" },
+      {
+        type: "p",
+        text: "`include/popopx/popopx.h` 定义了完整的高层流程。下面的顺序不是装饰：connect 之前，pair 必须已经把凭据持久化。",
+      },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "`popopx_init` —— 装入身份、传输、存储、策略能力位与信任锚。",
+          "`popopx_pair` —— 展示 121 字节 0xB8 邀约，等待 `popopx://cred`，验证并持久化。",
+          "`popopx_connect` —— 与对端运行 Noise_XX；传 NULL 复用已配对凭据。",
+          "`popopx_subscribe` —— 在本地登记 1–32 字节主题过滤。",
+          "`popopx_publish` —— 把带主题前缀的载荷密封进 34 字节 D2D 帧。",
+          "`popopx_poll` —— 驱动握手、期限与事件队列，直到 PEER_UP / MESSAGE。",
+          "`popopx_deinit` —— 擦除上下文，包括会话密钥与凭据。",
+        ],
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "顺序很重要",
+        code: `popopx h;
+popopx_init(&h, &cfg);
+popopx_pair(&h, &qr_bearer, 60000);   /* 首次启动，仅一次 */
+popopx_connect(&h, friend_pub, NULL, 0);
+popopx_subscribe(&h, "lamp");
+popopx_publish(&h, "lamp", "on", 2);
+popopx_event ev;
+while (popopx_poll(&h, &ev) == POPOPX_OK) {
+    if (ev.type == POPOPX_EVENT_MESSAGE) { /* 复制 ev.payload */ }
+}
+popopx_deinit(&h);`,
+      },
+      { type: "h2", text: "Path C —— 移植 PAL" },
+      {
+        type: "p",
+        text: "一次移植包含四个 PAL 钩子（`time_ms`、`random`、`lock`/`unlock`、`log`）、一个整帧 `transport.send`，以及一份 `popopx_storage` 实现。从 `ports/` 出发，写射频代码之前先读专门的移植章节。",
+      },
+      {
+        type: "callout",
+        tone: "warn",
+        title: "验收靠尺寸，不靠感觉",
+        text: "信任一次移植之前，先断言冻结的线格式尺寸（34 B 帧头、121 B 邀约、≤193 B 凭据、760 B CRL），并在目标板上跑通一次密封往返。过不了自检的移植不算移植。",
+      },
+      { type: "h2", text: "第一次会话之后" },
+      {
+        type: "list",
+        items: [
+          "读架构章节，了解中继能看到什么、不能看到什么。",
+          "机主私钥留在手机上；签发凭据时使用能工作的最窄 scope 与最短有效期。",
+          "用资源调谐器为目标芯片选择帧、队列与路由预算，然后重新实测静态 RAM。",
+        ],
+      },
+    ],
+  },
+  {
+    id: "ports",
+    number: "04",
+    group: "platforms",
+    title: "移植指南：PAL 契约",
+    subtitle: "四个钩子、一个整帧传输，以及不能造假的存储适配器。",
+    readTime: "8 分钟",
+    updated: "2026-12-07",
+    blocks: [
+      {
+        type: "p",
+        text: "核心从不调用操作系统。时间、熵、锁与日志通过单一 `popopx_pal` vtable 进入；帧通过 `popopx_transport` 进出；凭据与 CRL 通过 `popopx_storage` 持久化。三份契约都诚实，移植才算完成。",
+      },
+      { type: "h2", text: "四个 PAL 钩子" },
+      {
+        type: "table",
+        head: ["钩子", "契约", "写错后的表现"],
+        rows: [
+          ["`time_ms`", "64 位单调毫秒；不用期限时可传 NULL", "握手超时不再触发，或返回 `POPOPX_ERR_TIME`"],
+          ["`random`", "填满整个缓冲区并返回 0；其他值视为严重失败", "密钥变弱；加密返回 `POPOPX_ERR_CRYPTO`"],
+          ["`lock` / `unlock`", "保护共享会话的互斥；NULL 表示无操作", "抢占下会话状态损坏"],
+          ["`log`", "非 NUL 结尾的消息加长度", "不会出错，只是失去诊断信息"],
+        ],
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/pecs_pal.h",
+        code: `typedef struct popopx_pal {
+    uint64_t (*time_ms)(void *ctx);
+    int (*random)(void *ctx, uint8_t *buf, size_t len);
+    void (*lock)(void *ctx);
+    void (*unlock)(void *ctx);
+    void (*log)(void *ctx, int level, const char *msg, size_t len);
+    void *ctx;
+} popopx_pal;
+
+void popopx_pal_set(const popopx_pal *pal);`,
+      },
+      {
+        type: "p",
+        text: "内置四套 PAL：`popopx_pal_posix`、`popopx_pal_freertos`、`popopx_pal_zephyr` 与 `popopx_pal_baremetal`。裸机版必须在第一次加密调用前，用 `popopx_pal_baremetal_set_entropy` 与 `popopx_pal_baremetal_set_time` 装入硬件熵回调与 tick 源。",
+      },
+      { type: "h2", text: "传输只有一个 send，而且只收整帧" },
+      {
+        type: "code",
+        lang: "c",
+        title: "include/popopx/transport.h",
+        code: `typedef struct popopx_transport {
+    int (*send)(void *ctx, uint8_t link, const uint8_t *frame, size_t len);
+    void *ctx;
+} popopx_transport;`,
+      },
+      {
+        type: "p",
+        text: "每次调用，SDK 交给你的恰好是一条完整 D2D 帧。如果射频会分片，适配器必须自己重组，只通过 `popopx_transport_receive(h, link, frame, len)` 注入完整帧。参考链路使用 2 字节小端长度前缀；BLE 适配器要自行处理 MTU 分片。",
+      },
+      { type: "h2", text: "存储：三个调用，要么持久，要么诚实报错" },
+      {
+        type: "p",
+        text: "`read` 对从未写入的键返回 `POPOPX_ERR_NOTFOUND`，目标缓冲区太小时返回 `POPOPX_ERR_BUFFER`，成功时设置 `*len`。`write` 只在新字节已持久化后返回 `POPOPX_OK`；`erase` 把不存在的键视为成功。SDK 持久化 `pair`、`pair_used` 与 CRL 槽位（`crl_a`、`crl_b`、`crl_commit`）。",
+      },
+      {
+        type: "callout",
+        tone: "warn",
+        title: "不要伪造成持久性",
+        text: "Flash 写入完成前就返回 `POPOPX_OK`，一次重启就会变成损坏的凭据或丢失的吊销 epoch。`popopx_memstore` 是台架工具，不是生产存储。",
+      },
+      { type: "h2", text: "启动顺序" },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "用主机 PAL 构建核心并跑测试套件。主机都过不了，先别怪移植。",
+          "先实现 `random`，用逻辑分析仪或已知答案测试证明它能填满 32 字节。",
+          "实现 `time_ms`，证明跨 32 位边界仍单调。",
+          "实现 `transport.send`，把一帧回环进 `popopx_transport_receive`。",
+          "实现存储，证明写入后读回能经受断电。",
+          "在任何 PECS 调用前用 `popopx_pal_set` 安装 PAL，然后跑一次密封往返。",
+          "用目标尺寸工具记录 Flash 与静态 RAM；不要引用主机数字。",
+        ],
+      },
+      {
+        type: "callout",
+        tone: "success",
+        title: "参考移植",
+        text: "`examples/esp32`、`examples/stm32`、`examples/zephyr_nrf52`、`examples/rp2040` 与 POSIX 主机构建全部在 CI 中编译。复制最接近的一份，不要从空文件开始。",
+      },
+    ],
+  },
+  {
+    id: "conformance",
+    number: "07",
+    group: "conformance",
+    title: "一致性：错误码、能力位与冻结尺寸",
+    subtitle: "声称支持 PECS v1.2 之前，移植与产品必须满足的表格。",
+    readTime: "5 分钟",
+    updated: "2026-12-07",
+    blocks: [
+      {
+        type: "p",
+        text: "PECS 的一致性刻意做成机械可查：每个函数返回十九个状态码之一，能力位是固定的四位掩码，线格式尺寸由 `static_assert` 冻结。构建结果与这里任何一张表不符，就不是 PECS v1.2。",
+      },
+      { type: "h2", text: "状态码" },
+      {
+        type: "table",
+        head: ["码", "名称", "含义"],
+        rows: [
+          ["0", "`POPOPX_OK`", "成功"],
+          ["-1", "`POPOPX_ERR_ARG`", "空指针或参数格式错误"],
+          ["-2", "`POPOPX_ERR_STATE`", "当前状态下不允许该调用"],
+          ["-3", "`POPOPX_ERR_AUTH`", "AEAD tag 或签名验证失败"],
+          ["-4", "`POPOPX_ERR_REPLAY`", "防重放窗口拒绝了该帧"],
+          ["-5", "`POPOPX_ERR_BUFFER`", "输出缓冲区太小"],
+          ["-6", "`POPOPX_ERR_CRYPTO`", "熵源缺失，或 DH 结果为零"],
+          ["-7", "`POPOPX_ERR_TIME`", "凭据超出有效期"],
+          ["-8", "`POPOPX_ERR_NOTFOUND`", "路由或条目不存在"],
+          ["-9", "`POPOPX_ERR_TTL`", "帧 TTL 耗尽"],
+          ["-10", "`POPOPX_ERR_FULL`", "环形缓冲区或表容量已满"],
+          ["-11", "`POPOPX_ERR_EMPTY`", "队列为空"],
+          ["-12", "`POPOPX_ERR_CREDENTIAL`", "凭据格式错误或不受信任"],
+          ["-13", "`POPOPX_ERR_BINDING`", "身份证明与会话不匹配"],
+          ["-14", "`POPOPX_ERR_WAIT`", "需要等待对端输入才能继续"],
+          ["-15", "`POPOPX_ERR_VERSION`", "镜像或版本策略拒绝了输入"],
+          ["-16", "`POPOPX_ERR_ERASED`", "完整性失败后上下文已销毁"],
+          ["-17", "`POPOPX_ERR_TIMEOUT`", "握手或绑定期限已过"],
+          ["-18", "`POPOPX_ERR_CORRUPT`", "持久化数据未通过完整性检查"],
+          ["-19", "`POPOPX_ERR_IO`", "存储后端 I/O 失败"],
+        ],
+      },
+      {
+        type: "callout",
+        tone: "info",
+        title: "授权门额外做了什么",
+        text: "`popopx_authorization_check` 把签名错误、subject 不匹配或序列号已吊销映射为 `-12`；带有效期凭据缺少墙钟映射为 `-7`；`fail_closed` 下缺少列表映射为 `-8`。除 `-1` 外，每次拒绝都会累加 `authz_denied`。",
+      },
+      { type: "h2", text: "能力位" },
+      {
+        type: "table",
+        head: ["位", "名称", "授予"],
+        rows: [
+          ["1 << 0", "`PECS_CAP_MESSAGE`", "收发加密消息"],
+          ["1 << 1", "`PECS_CAP_ROUTE`", "作为转发节点工作"],
+          ["1 << 2", "`PECS_CAP_RELAY`", "接受多跳流量"],
+          ["1 << 3", "`PECS_CAP_PAIR`", "签发配对凭据"],
+        ],
+      },
+      {
+        type: "p",
+        text: "凭据能力位与本地 `policy_caps` 掩码按位与。一份授予 `MESSAGE | RELAY` 的凭据，在配置为 `MESSAGE` 的节点上可以发消息但不能中继；较窄的一侧总是生效。",
+      },
+      { type: "h2", text: "冻结的线格式尺寸" },
+      {
+        type: "table",
+        head: ["产物", "尺寸", "由什么约束"],
+        rows: [
+          ["D2D 帧头", "34 B", "`static_assert(PECS_D2D_HEADER_SIZE == 34)`"],
+          ["凭据头", "97 B", "`static_assert(PECS_CRED_HEADER_SIZE == 97)`"],
+          ["凭据上限", "193 B", "`static_assert(PECS_CRED_MAX_SIZE == 193)`"],
+          ["配对邀约", "121 B", "0xB8 自签名邀约解析器"],
+          ["CRL 上限（16 条）", "760 B", "56 B 头 + 16 × 40 B + 64 B 签名"],
+          ["默认整帧", "1024 B", "`PECS_MAX_FRAME_SIZE`"],
+          ["默认最大明文", "966 B", "1024 − 34 帧头 − 16 tag − 8 主题余量"],
+        ],
+      },
+      { type: "h2", text: "一致性验收门" },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "用 C11 与项目头文件构建；`include/popopx/` 不得产生警告。",
+          "在你出货的确切版本上通过主机测试套件（`tests/`）。",
+          "在编译期与运行期自检中断言全部冻结尺寸。",
+          "在目标板上完成一次 Noise_XX 握手、一次凭据交换与一次密封往返。",
+          "拒绝篡改的 AEAD tag、重放的帧、过期凭据与已吊销序列号。",
+          "用目标工具链记录 Flash 与静态 RAM，并把 map 文件随版本归档。",
+        ],
+      },
+      {
+        type: "callout",
+        tone: "warn",
+        title: "一致性不代表什么",
+        text: "通过以上验收，不等于认证了你的射频栈、密钥存储或产品安全。它只证明 PECS 的字节与状态机按规范实现——仅此而已。",
       },
     ],
   },

@@ -4,6 +4,7 @@ export type SectionId =
   | "overview"
   | "how"
   | "usecases"
+  | "scenarios"
   | "value"
   | "capabilities"
   | "pecs"
@@ -42,8 +43,9 @@ export type CapabilityIcon =
   | "cloud-off";
 
 export interface NavLinkCopy {
-  id: SectionId;
+  id: SectionId | "github";
   label: string;
+  external?: boolean;
 }
 
 export interface PortalItemCopy {
@@ -71,6 +73,8 @@ export interface NavCopy {
   language: string;
   languageOptions: { en: string; zh: string };
   skipToContent: string;
+  versionBadge: string;
+  versionNote: string;
 }
 
 export interface HeroCopy {
@@ -367,9 +371,21 @@ export interface ExampleItemCopy {
   highlights: string[];
 }
 
+export type ConfigPresetId = "esp32s3" | "stm32h5" | "nrf52840" | "rp2040";
+
+export interface ConfigPresetCopy {
+  id: ConfigPresetId;
+  label: string;
+  meta: string;
+}
+
 export interface ConfiguratorCopy {
   title: string;
   lead: string;
+  presetsLabel: string;
+  presets: ConfigPresetCopy[];
+  download: string;
+  downloadNote: string;
   knobsLabel: string;
   frameSize: { label: string; hint: string };
   rxQueue: { label: string; hint: string };
@@ -532,18 +548,102 @@ export interface ProvisioningCopy {
   unsupported: string;
 }
 
-export interface QuickstartCopy {
+export type QuickstartPathId = "a" | "b" | "c";
+
+export interface PathTroubleshootCopy {
+  symptom: string;
+  fix: string;
+}
+
+export interface QuickstartPathCopy {
+  id: QuickstartPathId;
+  tab: string;
+  title: string;
+  summary: string;
+  timeLabel: string;
+  time: string;
+  prereqLabel: string;
+  prerequisites: string[];
+  codeLabel: string;
+  successLabel: string;
+  successLog: string;
+  troubleshootLabel: string;
+  troubleshooting: PathTroubleshootCopy[];
+  note: string;
+}
+
+export interface PalStepCopy {
+  id: string;
+  title: string;
+  file: string;
+  description: string;
+}
+
+export interface PortChecklistCopy {
+  title: string;
+  lead: string;
+  progressLabel: string;
+  steps: PalStepCopy[];
+  reset: string;
+  templateTitle: string;
+  templateNote: string;
+}
+
+export interface PairingStepCopy {
+  id: string;
+  index: string;
+  title: string;
+  description: string;
+  detail: string;
+}
+
+export interface ClientStatusCopy {
+  name: string;
+  status: string;
+  tone: "ready" | "pending" | "stable";
+}
+
+export interface PairingLoopCopy {
   eyebrow: string;
   title: string;
   lead: string;
   stepsLabel: string;
-  steps: ApiStepCopy[];
-  guidesTitle: string;
-  guidesLead: string;
-  guides: GuideCopy[];
-  timeLabel: string;
-  timeValue: string;
+  steps: PairingStepCopy[];
+  securityTitle: string;
+  securityNote: string;
+  securityPoints: string[];
+  clientsTitle: string;
+  clientsNote: string;
+  clients: ClientStatusCopy[];
+}
+
+export interface QuickstartCopy {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  pathLabel: string;
+  paths: QuickstartPathCopy[];
+  checklist: PortChecklistCopy;
+  pairing: PairingLoopCopy;
   provisioning: ProvisioningCopy;
+  footnote: string;
+}
+
+export interface ScenarioCopy {
+  id: string;
+  tag: string;
+  title: string;
+  body: string;
+  points: string[];
+  metric: string;
+  metricLabel: string;
+}
+
+export interface ScenariosCopy {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  cards: ScenarioCopy[];
   footnote: string;
 }
 
@@ -562,9 +662,24 @@ export type DocBlock =
     }
   | { type: "rule" };
 
+export type DocGroupId =
+  | "start"
+  | "concepts"
+  | "api"
+  | "platforms"
+  | "tools"
+  | "conformance"
+  | "security";
+
+export interface DocGroupCopy {
+  id: DocGroupId;
+  label: string;
+}
+
 export interface DocChapter {
   id: string;
   number: string;
+  group: DocGroupId;
   title: string;
   subtitle: string;
   readTime: string;
@@ -577,6 +692,8 @@ export interface DocsCopy {
   title: string;
   lead: string;
   sidebarLabel: string;
+  groups: DocGroupCopy[];
+  groupLabels: Record<DocGroupId, string>;
   searchPlaceholder: string;
   noResults: string;
   chaptersLabel: string;
@@ -671,6 +788,7 @@ export interface SiteContent {
   hero: HeroCopy;
   how: HowCopy;
   usecases: UseCasesCopy;
+  scenarios: ScenariosCopy;
   topology: TopologyCopy;
   value: ValueCopy;
   capabilities: CapabilitiesCopy;

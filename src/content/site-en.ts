@@ -15,13 +15,15 @@ export const siteEn: SiteWithoutChapters = {
     suffix: "Embedded",
     links: [
       { id: "overview", label: "Overview" },
-      { id: "value", label: "Why POPOPX" },
-      { id: "capabilities", label: "Capabilities" },
-      { id: "pecs", label: "PECS Standard" },
-      { id: "trust", label: "Trust" },
-      { id: "examples", label: "Hardware" },
       { id: "quickstart", label: "Quickstart" },
       { id: "docs", label: "Docs" },
+      { id: "examples", label: "Ports" },
+      { id: "pecs", label: "Spec" },
+      {
+        id: "github",
+        label: "GitHub",
+        external: true,
+      },
     ],
     ecosystem: {
       label: "Ecosystem",
@@ -68,6 +70,8 @@ export const siteEn: SiteWithoutChapters = {
     language: "Language",
     languageOptions: { en: "EN", zh: "中文" },
     skipToContent: "Skip to content",
+    versionBadge: "PECS v1.2",
+    versionNote: "latest",
   },
   hero: {
     badge: "PECS v1.2 · MIT licensed · Free forever",
@@ -78,31 +82,31 @@ export const siteEn: SiteWithoutChapters = {
       "No cloud backend to build. From POPOPX Chat on your phone or computer: send end-to-end encrypted messages, control devices remotely, receive live alerts — and let devices talk to each other directly.",
     description:
       "Flash one C11 SDK onto an ESP32, STM32, nRF52, RP2040 or Linux device. The board gets its own Ed25519 identity, pairs with your phone by QR once, then exchanges encrypted messages with POPOPX Chat or other boards over BLE, UART, CAN or IP — no cloud account, no monthly fee.",
-    primaryCta: "Start in 10 minutes",
-    secondaryCta: "Read the PECS standard",
+    primaryCta: "15-minute quickstart",
+    secondaryCta: "2-minute pairing demo",
     tertiaryCta: "Star on GitHub",
     trustLine:
       "Reference builds: ESP32-S3 (ESP-IDF) · STM32F407 / H563 (CMSIS) · nRF52840 (Zephyr) · RP2040 (Pico SDK) · POSIX. In-tree PALs: FreeRTOS · Zephyr · bare-metal.",
     stats: [
       {
-        value: "34 B",
-        label: "D2D frame header",
-        sub: "Frozen wire format, AAD-bound.",
-      },
-      {
         value: "0",
         label: "cloud dependencies",
-        sub: "Keys, grants and CRLs stay local.",
+        sub: "Keys, grants and CRLs stay on device.",
       },
       {
-        value: "3",
-        label: "flights + 1 bind",
-        sub: "Noise XX: 32 / 80 / 48-byte messages.",
+        value: "4",
+        label: "OS targets",
+        sub: "FreeRTOS · Zephyr · bare-metal · POSIX.",
       },
       {
-        value: "MIT",
-        label: "OSI license",
-        sub: "No seat fee, no per-device fee.",
+        value: "10+",
+        label: "chip families",
+        sub: "ESP32, STM32, nRF52, RP2040 and more.",
+      },
+      {
+        value: "∞",
+        label: "devices per network",
+        sub: "No per-seat or per-device fee.",
       },
     ],
     passport: {
@@ -231,9 +235,57 @@ export const siteEn: SiteWithoutChapters = {
         example: "\"PXFW v1.4.2 · signature verified · slot A → B\"",
       },
     ],
-    cta: "Start in 10 minutes",
+    cta: "Open the 15-minute quickstart",
     footnote:
       "Every scenario uses the same Ed25519 identity, the same PC credential and the same 34-byte frames; the phone app is POPOPX Chat and the relay is optional.",
+  },
+  scenarios: {
+    eyebrow: "REAL DEPLOYMENTS",
+    title: "Three places this SDK is built for.",
+    lead: "Same protocol, three very different constraints. The size figures are the SDK CI budgets for the checked-in example firmware — measured, plus 3% headroom — not marketing numbers.",
+    cards: [
+      {
+        id: "apartment",
+        tag: "SMART APARTMENT",
+        title: "Local control that survives an outage",
+        body: "ESP32-S3 thermostats, door and water sensors talk to POPOPX Chat over Wi-Fi LAN or BLE. When the uplink drops, schedules and direct control keep running; alerts queue and deliver when the phone returns.",
+        points: [
+          "Phone ↔ device over LAN or BLE, no broker in the path",
+          "ESP32-S3 example image ≤ 268 KiB flash / 72.4 KiB DIRAM",
+          "Signed OTA over the same encrypted session",
+        ],
+        metric: "≤ 268 KiB",
+        metricLabel: "ESP32-S3 image flash ceiling (CI budget)",
+      },
+      {
+        id: "factory",
+        tag: "FACTORY CELL",
+        title: "No internet: CRL cache plus D2D on the line",
+        body: "An STM32H5 controller and its sensors form a direct D2D cell. A gateway carries the signed CRL and the devices run fail_closed, so a stale or tampered list stops the cell instead of silently weakening it.",
+        points: [
+          "ESP32 → STM32 D2D with no gateway in the data path",
+          "CRL is signed, epoch-checked and stored locally",
+          "STM32H5 example image ≤ 17.4 KiB flash / 2.1 KiB RAM",
+        ],
+        metric: "≤ 17.4 KiB",
+        metricLabel: "STM32H5 image flash ceiling (CMSIS, CI)",
+      },
+      {
+        id: "lab",
+        tag: "PERSONAL LAB",
+        title: "QR pairing on a desk, no console required",
+        body: "RP2040 and nRF52840 boards pair from a phone QR code, then publish sensor readings under 32-byte topics. Bench builds use the RAM credential store; production swaps in flash or a secure element.",
+        points: [
+          "RP2040 example image ≤ 87.7 KiB flash / 27.2 KiB RAM",
+          "nRF52840 (Zephyr) example image ≤ 43.6 KiB flash / 38.7 KiB RAM",
+          "The same popopx_pair flow on both boards",
+        ],
+        metric: "≤ 43.6 KiB",
+        metricLabel: "nRF52840 image flash ceiling (Zephyr, CI)",
+      },
+    ],
+    footnote:
+      "Image sizes are the SDK CI size budgets (run 47672691089 measurement + 3% ceiling) for the complete checked-in examples, including the OS/runtime; they bound the example firmware, not a per-feature guarantee. Core + router static code measured 19,131 B + 8,504 B on Cortex-M4 -Os.",
   },
   topology: {
     eyebrow: "THREE LAYERS, TWO PATHS",
@@ -1183,6 +1235,16 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     configurator: {
       title: "Compile-time envelope builder",
       lead: "Adjust the real PECS_* tunables. The header updates live; the low-level estimate covers the router, session, credential, CRL and scratch buffers, and the high-level figure covers the complete popopx context.",
+      presetsLabel: "Chip presets",
+      presets: [
+        { id: "esp32s3", label: "ESP32-S3", meta: "Wi-Fi · 512 KiB SRAM" },
+        { id: "stm32h5", label: "STM32H5", meta: "Cortex-M33 · 640 KiB" },
+        { id: "nrf52840", label: "nRF52840", meta: "BLE · 256 KiB" },
+        { id: "rp2040", label: "RP2040", meta: "Dual M0+ · 264 KiB" },
+      ],
+      download: "Download pecs_config.h",
+      downloadNote:
+        "The download is the exact header shown above — drop it into include/popopx/ or pass its directory as an include path.",
       knobsLabel: "PECS_TUNABLES",
       frameSize: {
         label: "PECS_MAX_FRAME_SIZE",
@@ -1230,80 +1292,251 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       "ESP32, STM32, nRF52840 and RP2040 sources are in examples/ and all four firmware targets are compiled in CI. MCU credential demos use self-issued credentials and must be replaced with owner-issued ones in production.",
   },
   quickstart: {
-    eyebrow: "10-MINUTE QUICKSTART",
-    title: "Five calls to a signed packet.",
-    lead: "No account, no dashboard, no certificate authority. Initialize a node, pair it once, connect to a peer, publish a sealed message and drive the event loop.",
-    stepsLabel: "THE HIGH-LEVEL C API",
-    steps: [
+    eyebrow: "THREE PATHS · ONE SDK",
+    title: "Pick your path to a paired device.",
+    lead: "Path A flashes a complete ESP32-S3 node. Path B drives the high-level API with seven calls. Path C ports the SDK to new silicon with a seven-step PAL checklist.",
+    pathLabel: "Choose your path",
+    paths: [
       {
-        id: "init",
-        api: "popopx_init",
-        title: "Create the node",
-        description:
-          "You own the identity, transport, storage and time callbacks. The context is caller-allocated; the SDK starts no threads.",
-        note: "policy_caps is a second-layer mask on top of the credential. fail_closed refuses to start without a valid, fresh CRL.",
+        id: "a",
+        tab: "Path A · ESP32-S3 firmware",
+        title: "Flash a complete node in 8–12 minutes",
+        summary:
+          "One ESP-IDF application, two PECS contexts on one chip: identities from NVS, self-issued bootstrap credentials, a Noise session and a pub/sub round trip. Swap the loopback transport for UART or BLE when real hardware is on the desk.",
+        timeLabel: "Typical time",
+        time: "8–12 min",
+        prereqLabel: "Prerequisites",
+        prerequisites: [
+          "ESP-IDF v5.4+ (`idf.py` on PATH)",
+          "ESP32-S3 DevKitC or equivalent",
+          "USB cable and a 115200-baud monitor",
+        ],
+        codeLabel: "Complete firmware",
+        successLabel: "Expected serial output",
+        successLog: `I (312) PECS: [PECS] identity ready on 0f3c1d9a77b0c245
+I (355) PECS: [PECS] session established
+I (356) PECS: [PECS] message on lamp: on`,
+        troubleshootLabel: "Common fixes",
+        troubleshooting: [
+          {
+            symptom: "`idf.py: command not found`",
+            fix: "Run `. $IDF_PATH/export.sh` in the same shell, then retry `idf.py set-target esp32s3`.",
+          },
+          {
+            symptom: "NVS reports no free pages",
+            fix: "Flash once with `idf.py erase-flash`, then run `idf.py flash monitor` again.",
+          },
+          {
+            symptom: "No `[PECS] session established`",
+            fix: "The handshake timed out. Print the return codes from `popopx_connect` and confirm both credentials were issued.",
+          },
+          {
+            symptom: "Monitor shows the wrong chip",
+            fix: "`idf.py set-target esp32s3` writes `sdkconfig`; re-run it or delete the file after switching boards.",
+          },
+        ],
+        note: "`examples/esp32` is the CI-built thermostat reference; this file is the smallest complete path from set-target to a verified session.",
       },
       {
-        id: "pair",
-        api: "popopx_pair",
-        title: "Pair with the owner's phone",
-        description:
-          "The device publishes a signed 0xB8 offer as popopx://pair; the phone returns popopx://cred with a PC credential. The SDK verifies the signature, subject binding and validity window.",
-        note: "Pairing is a first-boot step. The learned credential is stored under PECS_STORE_KEY_PAIR when a storage adapter is configured.",
+        id: "b",
+        tab: "Path B · high-level API",
+        title: "Seven calls from reset to pub/sub",
+        summary:
+          "The exact call order in `include/popopx/popopx.h`: init → pair → connect → subscribe → publish → poll → deinit. Copy the file, fill in the owner key and your link adapter, and it runs on any target with a PAL.",
+        timeLabel: "Typical time",
+        time: "12–18 min",
+        prereqLabel: "Prerequisites",
+        prerequisites: [
+          "C11 compiler + CMake (or any build system)",
+          "One PAL linked (POSIX, FreeRTOS, Zephyr or bare-metal)",
+          "The 32-byte owner key printed by POPOPX Chat",
+        ],
+        codeLabel: "Minimal runnable node",
+        successLabel: "Expected output",
+        successLog: `[PECS] scan: popopx://pair?v=1&d=...
+[PECS] scan: popopx://cred?v=1&c=...   (paste the URI from the phone)
+[PECS] peer up: 9a31b4e8d05c7f2c
+[PECS] message on lamp: on`,
+        troubleshootLabel: "Common fixes",
+        troubleshooting: [
+          {
+            symptom: "`-12 POPOPX_ERR_CREDENTIAL`",
+            fix: "The credential was not signed by the pinned owner key, or its subject is a different device. Re-pair and check `owner_pub`.",
+          },
+          {
+            symptom: "`-8 POPOPX_ERR_NOTFOUND`",
+            fix: "No stored credential or route. Pair before connect, and keep the storage adapter alive for the whole process.",
+          },
+          {
+            symptom: "`-14 POPOPX_ERR_WAIT`",
+            fix: "Expected while the peer has not replied. Keep calling `popopx_poll` until an event or a real error arrives.",
+          },
+          {
+            symptom: "`-7 POPOPX_ERR_TIME`",
+            fix: "A validity-windowed credential met a board without a wall clock. Provide `cfg.time` or issue `not_before = not_after = 0`.",
+          },
+        ],
+        note: "`popopx_pair` blocks on the QR bearer; everything else is driven by `popopx_poll`. `popopx_deinit` wipes the context, including session keys.",
       },
       {
-        id: "connect",
-        api: "popopx_connect",
-        title: "Connect to a peer",
-        description:
-          "Runs Noise_XX_25519_ChaChaPoly_SHA256, the 97-byte identity bind, then exchanges and verifies PC credentials in both directions.",
-        note: "Pass NULL as the credential to reuse the one learned during pairing. A direct peer needs no Edge.",
-      },
-      {
-        id: "publish",
-        api: "popopx_publish",
-        title: "Publish a sealed message",
-        description:
-          "The topic header (1-byte length + 1–32 bytes) is placed inside the ciphertext, so relays and the 34-byte frame format are unchanged.",
-        note: "popopx_subscribe registers a topic locally; a message is delivered only after the session and credential checks pass.",
-      },
-      {
-        id: "poll",
-        api: "popopx_poll",
-        title: "Drive the event loop",
-        description:
-          "One loop handles handshakes, credential exchange, sessions and pending events. Events cover PEER_UP, PEER_DOWN and MESSAGE.",
-        note: "The payload pointer is valid until the next poll. Copy it if you hand it to another task.",
+        id: "c",
+        tab: "Path C · new platform port",
+        title: "Port to new silicon in 1–2 hours",
+        summary:
+          "Seven hooks and one whole-frame transport. No RTOS, heap or dynamic allocation is required; the same core sources run on 32-bit MCUs and POSIX.",
+        timeLabel: "Typical time",
+        time: "1–2 h",
+        prereqLabel: "Prerequisites",
+        prerequisites: [
+          "Cross toolchain for the target MCU",
+          "Hardware RNG (or a CSPRNG seeded from one)",
+          "A UART, BLE or CAN link that can carry complete frames",
+        ],
+        codeLabel: "PAL skeleton and layout",
+        successLabel: "Expected self-test output",
+        successLog: `[PECS] pal: random 32/32 bytes · time_ms monotonic
+[PECS] selftest: header=34 offer=121 credential<=193 crl=760
+[PECS] selftest: Noise_XX + bind + seal/open ok
+[PECS] port ready`,
+        troubleshootLabel: "Common fixes",
+        troubleshooting: [
+          {
+            symptom: "Crypto returns `-6 POPOPX_ERR_CRYPTO`",
+            fix: "Entropy is missing or not filling the whole buffer. Return non-zero on any short read and never fall back to `rand()`.",
+          },
+          {
+            symptom: "Deadlines never fire, or `-7 POPOPX_ERR_TIME`",
+            fix: "`time_ms` is not monotonic or wraps at 32 bits. Return a 64-bit millisecond counter.",
+          },
+          {
+            symptom: "Frames are dropped at the router",
+            fix: "The link is delivering fragments. Reassemble exactly one D2D frame before `popopx_transport_receive`; the reference links use a 2-byte little-endian length prefix.",
+          },
+          {
+            symptom: "`-18 POPOPX_ERR_CORRUPT` after reboot",
+            fix: "The storage backend returned a truncated blob. Check `read` sets `*len`, and that writes are durable before returning `POPOPX_OK`.",
+          },
+        ],
+        note: "Checklist progress is local to this tab; the seven steps mirror the PAL bring-up order in the docs.",
       },
     ],
-    guidesTitle: "Three ways to integrate",
-    guidesLead:
-      "The same headers, three build systems. All three correspond to examples in the tree; the Zephyr tab targets nrf52840dk.",
-    guides: [
-      {
-        id: "espidf",
-        label: "ESP-IDF",
-        title: "ESP-IDF",
-        description:
-          "Add the repository as a component, select the PECS Kconfig values, and provide a whole-frame link. Secure Boot and flash encryption are board decisions.",
-      },
-      {
-        id: "stm32",
-        label: "STM32 / CMSIS",
-        title: "STM32 / CMSIS",
-        description:
-          "Fetch the pinned CMSIS package, pick f407 or h563, and build with CMake. No STM32Cube or vendor HAL is required.",
-      },
-      {
-        id: "zephyr",
-        label: "Zephyr",
-        title: "Zephyr",
-        description:
-          "Start from examples/zephyr_nrf52 or link pecs and pecs_pal_zephyr as a Zephyr module. The in-tree target builds for nrf52840dk with a UART1 whole-frame link and a RAM credential store.",
-      },
-    ],
-    timeLabel: "Typical time",
-    timeValue: "8–15 min",
+    checklist: {
+      title: "PAL porting checklist",
+      lead: "Tick each hook as you implement it. The conformance self-test in step seven is the gate.",
+      progressLabel: "complete",
+      steps: [
+        {
+          id: "entropy",
+          title: "Entropy",
+          file: "pal.random",
+          description:
+            "Wire a hardware RNG that fills the whole buffer and returns 0. Crypto fails closed without it.",
+        },
+        {
+          id: "time",
+          title: "Monotonic time",
+          file: "pal.time_ms",
+          description:
+            "Return 64-bit monotonic milliseconds. Required for `session_timeout_ms` and handshake deadlines.",
+        },
+        {
+          id: "transport",
+          title: "Whole-frame transport",
+          file: "transport.send",
+          description:
+            "One send() per complete D2D frame. Feed ingress back with `popopx_transport_receive()`.",
+        },
+        {
+          id: "storage",
+          title: "Persistent storage",
+          file: "storage.read/write/erase",
+          description:
+            "Implement the three calls for `pair`, `pair_used` and the CRL keys. `popopx_memstore` is fine for bench bring-up.",
+        },
+        {
+          id: "install",
+          title: "Install the PAL",
+          file: "popopx_pal_set()",
+          description:
+            "Call it before the first crypto call and link exactly one PAL implementation.",
+        },
+        {
+          id: "loop",
+          title: "Frame loop and poll",
+          file: "popopx_poll()",
+          description:
+            "Assemble whole frames on ingress, run the poll loop, and copy payloads before the next call.",
+        },
+        {
+          id: "conformance",
+          title: "Conformance self-test",
+          file: "tests/ · check-size.py",
+          description:
+            "Assert the frozen sizes (34 B header, 121 B offer, ≤193 B credential, 760 B CRL) and one sealed round trip.",
+        },
+      ],
+      reset: "Clear checklist",
+      templateTitle: "Directory template",
+      templateNote:
+        "The build systems only need `include/` and the `core/` sources; keep board code under `ports/`.",
+    },
+    pairing: {
+      eyebrow: "PAIRING LOOP · DEVICE ↔ POPOPX CHAT",
+      title: "One QR scan, then no cloud in the path.",
+      lead: "The device proves possession of its key, the phone signs the credential locally, and the device verifies it offline. The owner key never leaves the phone.",
+      stepsLabel: "FOUR STEPS",
+      steps: [
+        {
+          id: "key",
+          index: "01",
+          title: "Device generates its identity",
+          description:
+            "On first boot the board creates an Ed25519 seed from hardware entropy and persists it in NVS, flash or a secure element.",
+          detail: "popopx_identity_generate()",
+        },
+        {
+          id: "offer",
+          index: "02",
+          title: "Device shows popopx://pair",
+          description:
+            "A signed 121-byte offer binds the device key and a fresh nonce. POPOPX Chat verifies the 0xB8 self-signature before showing any permission.",
+          detail: "popopx_pair_offer_create()",
+        },
+        {
+          id: "sign",
+          index: "03",
+          title: "Phone signs locally, returns popopx://cred",
+          description:
+            "You choose scopes and validity. The wallet signs the binary PC credential with the owner key; nothing is uploaded.",
+          detail: "popopx_pair_respond()",
+        },
+        {
+          id: "verify",
+          index: "04",
+          title: "Device verifies, stores, comes online",
+          description:
+            "Issuer equals the pinned anchor, subject equals its own key, the window holds and the nonce is not replayed. The credential is persisted under `pair`.",
+          detail: "popopx_pairing_complete() → ACTIVE",
+        },
+      ],
+      securityTitle: "Production hardware boundary",
+      securityNote: "The SDK is honest about where the key can live.",
+      securityPoints: [
+        "The Ed25519 seed enters RAM for the Noise handshake. A secure element can keep the long-term signing key off-chip behind `popopx_signer`, but it cannot compute X25519 for you.",
+        "Flash encryption, Secure Boot and debug-lock are board decisions; the SDK neither enables nor weakens them.",
+        "Pairing is trust-on-first-use against a pinned owner key. Provision the trust anchor in production or verify it out of band.",
+        "There is no broker, account or vendor service that can mint a credential for your device.",
+      ],
+      clientsTitle: "Client status, stated plainly",
+      clientsNote:
+        "The protocol and SDK are stable. The iOS app v1.2.0 is in review; pairing and revocation work today on Android and macOS.",
+      clients: [
+        { name: "POPOPX Chat · iOS", status: "v1.2.0 — in App Store review", tone: "pending" },
+        { name: "POPOPX Chat · Android", status: "v1.2 — ready", tone: "ready" },
+        { name: "POPOPX Chat · macOS", status: "v1.2 — ready", tone: "ready" },
+        { name: "PECS protocol", status: "v1.2 — wire format stable", tone: "stable" },
+      ],
+    },
     provisioning: {
       badge: "PAIRING + SIGNED AUTHORIZATION · LIVE DEMO",
       title: "Pair, authorize and revoke — without a cloud.",
@@ -1455,13 +1688,31 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         "This browser does not expose Ed25519 through Web Crypto. Try a current Chrome, Edge, Firefox or Safari.",
     },
     footnote:
-      "The demo uses real Web Crypto primitives but simulates the phone wallet. It is not a production key store, and it does not claim to move bytes through a real BLE stack.",
+      "Paths A and C are self-contained bench setups: Path A keeps both PECS contexts on one chip, and Path C's self-test checks frozen sizes before any radio work. The pairing demo below uses real Web Crypto primitives but simulates the phone wallet.",
   },
   docs: {
     eyebrow: "DOCUMENTATION",
     title: "The whole design, with the knobs exposed.",
-    lead: "Architecture, the PECS v1.2 wire contract, the C API, storage/revocation guidance and measured benchmarks. Bilingual and versioned with the SDK.",
+    lead: "Architecture, the PECS v1.2 wire contract, the C API, porting guides, conformance tables and measured benchmarks. Bilingual and versioned with the SDK.",
     sidebarLabel: "Chapters",
+    groups: [
+      { id: "start", label: "Getting Started" },
+      { id: "concepts", label: "Concepts" },
+      { id: "api", label: "API Reference" },
+      { id: "platforms", label: "Platforms" },
+      { id: "tools", label: "Tools" },
+      { id: "conformance", label: "Conformance" },
+      { id: "security", label: "Security" },
+    ],
+    groupLabels: {
+      start: "Getting Started",
+      concepts: "Concepts",
+      api: "API Reference",
+      platforms: "Platforms",
+      tools: "Tools",
+      conformance: "Conformance",
+      security: "Security",
+    },
     searchPlaceholder: "Search chapters…",
     noResults: "No chapter matches that search.",
     chaptersLabel: "CH",

@@ -1,4 +1,10 @@
-import type { CodeLang, ExampleId, GuideId } from "./types";
+import type {
+  CodeLang,
+  ConfigPresetId,
+  ExampleId,
+  GuideId,
+  QuickstartPathId,
+} from "./types";
 
 export interface CodeFile {
   name: string;
@@ -355,6 +361,422 @@ west flash
 `,
     },
   ],
+};
+
+export const quickstartPathFiles: Record<QuickstartPathId, CodeFile[]> = {
+  a: [
+    {
+      name: "main/idf_component.yml",
+      lang: "yaml",
+      code: `dependencies:
+  idf: ">=5.3"
+  popopx/pecs:
+    path: ../../            # the popopx-embedded checkout
+`,
+    },
+    {
+      name: "build.sh",
+      lang: "bash",
+      code: `# ESP-IDF v5.4+ on PATH (. $IDF_PATH/export.sh)
+idf.py set-target esp32s3
+idf.py build
+idf.py -p /dev/ttyUSB0 flash monitor
+`,
+    },
+    {
+      name: "main/main.c",
+      lang: "c",
+      code: `/*
+ * PECS v1.2 - Path A: complete ESP32-S3 firmware, two contexts on one chip.
+ *
+ * Each popopx handle gets a loopback transport that injects whole D2D frames
+ * into the other. The serial log ends with "[PECS] session established" once
+ * both sides reach PEER_UP. Replace a_send/b_send with a UART or BLE link to
+ * talk to real hardware; nothing else changes.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#include <string.h>
+
+#include "esp_log.h"
+#include "esp_random.h"
+#include "esp_timer.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+#include "popopx/pecs_pal.h"
+#include "popopx/popopx.h"
+
+#define TAG "PECS"
+
+static popopx g_a, g_b;
+static popopx_identity g_id_a, g_id_b;
+
+static int a_send(void *ctx, uint8_t link, const uint8_t *frame, size_t len)
+{
+    (void)ctx;
+    return popopx_transport_receive(&g_b, link, frame, len);
+}
+
+static int b_send(void *ctx, uint8_t link, const uint8_t *frame, size_t len)
+{
+    (void)ctx;
+    return popopx_transport_receive(&g_a, link, frame, len);
+}
+
+static int pal_random(void *ctx, uint8_t *buf, size_t len)
+{
+    (void)ctx;
+    esp_fill_random(buf, len);
+    return 0;
+}
+
+static uint64_t pal_time_ms(void *ctx)
+{
+    (void)ctx;
+    return (uint64_t)(esp_timer_get_time() / 1000);
+}
+
+static void identity_from_nvs(popopx_identity *id, const char *key)
+{
+    nvs_handle_t h;
+    uint8_t seed[32];
+    size_t len = sizeof(seed);
+
+    ESP_ERROR_CHECK(nvs_open("pecs", NVS_READWRITE, &h));
+    if (nvs_get_blob(h, key, seed, &len) != ESP_OK) {
+        esp_fill_random(seed, sizeof(seed));
+        ESP_ERROR_CHECK(nvs_set_blob(h, key, seed, sizeof(seed)));
+        ESP_ERROR_CHECK(nvs_commit(h));
+    }
+    nvs_close(h);
+    ESP_ERROR_CHECK(popopx_identity_from_seed(id, seed));
+    memset(seed, 0, sizeof(seed));
+}
+
+static size_t issue_self_credential(const popopx_identity *id, uint8_t *buf,
+                                    size_t cap)
+{
+    popopx_credential cred;
+    size_t len = 0;
+
+    memset(&cred, 0, sizeof(cred));
+    memcpy(cred.subject, id->pub, sizeof(cred.subject));
+    cred.capabilities = PECS_CAP_MESSAGE;
+    cred.serial = 1;
+    cred.label_len = 6;
+    memcpy(cred.label, "path-a", 6);
+    if (popopx_credential_issue(id, &cred, buf, cap, &len) != POPOPX_OK)
+        return 0;
+    return len;
+}
+
+static int bring_up(popopx *h, popopx_identity *id, const uint8_t anchor[32],
+                    const popopx_transport *tx)
+{
+    popopx_config cfg = {0};
+
+    cfg.identity = id;
+    cfg.transport = tx;
+    cfg.trust_anchor = anchor;
+    cfg.policy_caps = PECS_CAP_MESSAGE;
+    cfg.link = 0;
+    return popopx_init(h, &cfg);
+}
+
+void app_main(void)
+{
+    static popopx_transport tx_a, tx_b;
+    uint8_t cred_a[PECS_CRED_MAX_SIZE], cred_b[PECS_CRED_MAX_SIZE];
+    size_t cred_a_len, cred_b_len;
+    popopx_event ev;
+    int up = 0;
+
+    ESP_ERROR_CHECK(nvs_flash_init());
+    popopx_pal_baremetal_set_entropy(pal_random, NULL);
+    popopx_pal_baremetal_set_time(pal_time_ms, NULL);
+    popopx_pal_set(popopx_pal_baremetal());
+
+    identity_from_nvs(&g_id_a, "seed_a");
+    identity_from_nvs(&g_id_b, "seed_b");
+    tx_a.send = a_send;
+    tx_b.send = b_send;
+
+    /* Both credentials are self-issued on first boot, the narrow bootstrap
+       case: each side pins the other key as its trust anchor. */
+    cred_a_len = issue_self_credential(&g_id_a, cred_a, sizeof(cred_a));
+    cred_b_len = issue_self_credential(&g_id_b, cred_b, sizeof(cred_b));
+    if (!cred_a_len || !cred_b_len ||
+        bring_up(&g_a, &g_id_a, g_id_b.pub, &tx_a) != POPOPX_OK ||
+        bring_up(&g_b, &g_id_b, g_id_a.pub, &tx_b) != POPOPX_OK) {
+        ESP_LOGE(TAG, "[PECS] bring-up failed");
+        return;
+    }
+    ESP_LOGI(TAG, "[PECS] identity ready on %016llx",
+             (unsigned long long)popopx_node_id(g_id_a.pub));
+
+    if (popopx_connect(&g_a, g_id_b.pub, cred_a, cred_a_len) != POPOPX_OK ||
+        popopx_connect(&g_b, g_id_a.pub, cred_b, cred_b_len) != POPOPX_OK) {
+        ESP_LOGE(TAG, "[PECS] connect failed");
+        return;
+    }
+
+    for (int i = 0; i < 200 && up != 3; i++) {
+        (void)popopx_poll(&g_a, &ev);
+        if (ev.type == POPOPX_EVENT_PEER_UP)
+            up |= 1;
+        (void)popopx_poll(&g_b, &ev);
+        if (ev.type == POPOPX_EVENT_PEER_UP)
+            up |= 2;
+    }
+    if (up != 3) {
+        ESP_LOGE(TAG, "[PECS] handshake timed out");
+        return;
+    }
+    ESP_LOGI(TAG, "[PECS] session established");
+
+    (void)popopx_subscribe(&g_b, "lamp");
+    (void)popopx_publish(&g_a, "lamp", "on", 2);
+    for (int i = 0; i < 50; i++) {
+        (void)popopx_poll(&g_b, &ev);
+        if (ev.type == POPOPX_EVENT_MESSAGE) {
+            ESP_LOGI(TAG, "[PECS] message on %s: %.*s", ev.topic,
+                     (int)ev.payload_len, (const char *)ev.payload);
+            break;
+        }
+        (void)popopx_poll(&g_a, &ev);
+    }
+    popopx_deinit(&g_a);
+    popopx_deinit(&g_b);
+}
+`,
+    },
+  ],
+  b: [
+    {
+      name: "node.c",
+      lang: "c",
+      code: `/*
+ * PECS v1.2 - Path B: the seven high-level calls from include/popopx/popopx.h
+ *
+ *   popopx_init -> popopx_pair -> popopx_connect -> popopx_subscribe
+ *   -> popopx_publish -> popopx_poll -> popopx_deinit
+ *
+ * Build with the SDK core plus one PAL, e.g.:
+ *   cc -std=c11 -I include node.c core/*.c pal/posix/pal_posix.c
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "popopx/pecs_pal.h"
+#include "popopx/popopx.h"
+
+/* Replace with the 32-byte Ed25519 key shown by POPOPX Chat. */
+static const uint8_t owner_pub[32] = { 0x00 };
+
+static popopx g_node;
+static popopx_identity g_identity;
+static popopx_memstore g_mem;
+static popopx_storage g_store;
+static popopx_transport g_tx;
+
+/* Your BLE GATT / UART / CAN / socket adapter: write one whole frame. */
+static int link_write(const uint8_t *frame, size_t len)
+{
+    (void)frame;
+    return (int)len; /* replace with the real adapter call */
+}
+
+static int link_send(void *ctx, uint8_t link, const uint8_t *frame, size_t len)
+{
+    (void)ctx;
+    if (link > 0 || len == 0 || len > PECS_MAX_FRAME_SIZE)
+        return -1;
+    return link_write(frame, len) == (int)len ? 0 : -1;
+}
+
+/* QR renderer: print the URI for the phone to scan. */
+static int qr_publish(void *ctx, const char *uri)
+{
+    (void)ctx;
+    printf("[PECS] scan: %s\\n", uri);
+    return 0;
+}
+
+/* Scanner / BLE reader: return one popopx://cred?v=1&c=... line. */
+static int qr_receive(void *ctx, char *uri, size_t cap, uint32_t timeout_ms)
+{
+    (void)ctx;
+    (void)timeout_ms; /* a real scanner honours the deadline */
+    fflush(stdout);
+    if (!fgets(uri, (int)cap, stdin))
+        return POPOPX_ERR_WAIT;
+    uri[strcspn(uri, "\\r\\n")] = '\\0';
+    return POPOPX_OK;
+}
+
+int main(void)
+{
+    popopx_config cfg = {0};
+    popopx_pair_bearer bearer = { .publish = qr_publish,
+                                  .receive = qr_receive };
+    popopx_event ev;
+    int rc;
+
+    popopx_pal_set(popopx_pal_posix());
+    if (popopx_identity_generate(&g_identity) != POPOPX_OK)
+        return 1;
+    popopx_memstore_init(&g_mem, &g_store);
+    g_tx.send = link_send;
+
+    cfg.identity = &g_identity;
+    cfg.transport = &g_tx;
+    cfg.storage = &g_store;
+    cfg.trust_anchor = owner_pub;
+    cfg.policy_caps = PECS_CAP_MESSAGE;
+    cfg.link = 0;
+
+    /* 1. Create the node. No threads; you call poll. */
+    rc = popopx_init(&g_node, &cfg);
+    if (rc != POPOPX_OK)
+        return 1;
+
+    /* 2. First boot: show popopx://pair, learn popopx://cred. Blocking. */
+    rc = popopx_pair(&g_node, &bearer, 120000);
+    if (rc != POPOPX_OK)
+        return 1;
+
+    /* 3. Noise XX + identity bind + credential exchange with the owner. */
+    rc = popopx_connect(&g_node, owner_pub, NULL, 0);
+    if (rc != POPOPX_OK)
+        return 1;
+
+    /* 4. Register a topic filter (1..32 bytes). */
+    rc = popopx_subscribe(&g_node, "lamp");
+    if (rc != POPOPX_OK)
+        return 1;
+
+    /* 5. Publish; the topic header travels inside the ciphertext. */
+    rc = popopx_publish(&g_node, "lamp", "on", 2);
+    if (rc != POPOPX_OK)
+        return 1;
+
+    /* 6. Drive handshakes, deadlines and events from one loop. */
+    for (;;) {
+        rc = popopx_poll(&g_node, &ev);
+        if (rc != POPOPX_OK)
+            break;
+        if (ev.type == POPOPX_EVENT_PEER_UP)
+            printf("[PECS] peer up: %016llx\\n",
+                   (unsigned long long)ev.peer);
+        else if (ev.type == POPOPX_EVENT_MESSAGE)
+            printf("[PECS] message on %s: %.*s\\n", ev.topic,
+                   (int)ev.payload_len, (const char *)ev.payload);
+        else if (ev.type == POPOPX_EVENT_PEER_DOWN)
+            break;
+    }
+
+    /* 7. Wipe the context on the way out. */
+    popopx_deinit(&g_node);
+    return rc == POPOPX_OK ? 0 : 1;
+}
+`,
+    },
+  ],
+  c: [
+    {
+      name: "ports/newtarget/pal_newtarget.c",
+      lang: "c",
+      code: `/*
+ * PECS v1.2 - Path C: PAL skeleton for a new platform.
+ * Fill the seven hooks below, then run the conformance self-test.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#include <stddef.h>
+#include <stdint.h>
+
+#include "popopx/pecs_pal.h"
+
+/* 1. Entropy: fill the whole buffer or fail hard. */
+static int pal_random(void *ctx, uint8_t *buf, size_t len)
+{
+    (void)ctx;
+    return board_rng_fill(buf, len); /* 0 on success */
+}
+
+/* 2. Monotonic milliseconds (SysTick, timer peripheral, ...). */
+static uint64_t pal_time_ms(void *ctx)
+{
+    (void)ctx;
+    return board_millis();
+}
+
+/* 3. Optional: protect shared sessions. NULL means no-op. */
+static void pal_lock(void *ctx)
+{
+    board_irq_save(ctx);
+}
+
+static void pal_unlock(void *ctx)
+{
+    board_irq_restore(ctx);
+}
+
+/* 4. Optional: route SDK logs to your console. msg is not NUL-terminated. */
+static void pal_log(void *ctx, int level, const char *msg, size_t len)
+{
+    (void)ctx;
+    board_log(level, msg, len);
+}
+
+/* 5. Install exactly one PAL before the first crypto call. */
+static const popopx_pal g_pal = {
+    .time_ms = pal_time_ms,
+    .random = pal_random,
+    .lock = pal_lock,
+    .unlock = pal_unlock,
+    .log = pal_log,
+};
+
+void board_pecs_bringup(void)
+{
+    popopx_pal_set(&g_pal);
+}
+
+/* 6. Whole-frame transport (application file):
+ *    int send(void *ctx, uint8_t link, const uint8_t *frame, size_t len)
+ *    -> UART / BLE / CAN write, one frame per call.
+ * 7. Ingress: popopx_transport_receive(h, link, frame, len) after you have
+ *    reassembled one complete frame; then run popopx_poll() from your loop. */
+`,
+    },
+    {
+      name: "layout.txt",
+      lang: "text",
+      code: `your-board/
+├── CMakeLists.txt              # add the SDK core + your PAL file
+├── include/                    # popopx/*.h headers from the SDK
+├── core/                       # SDK core sources, unmodified
+├── ports/
+│   └── your-board/
+│       ├── pal_yourboard.c     # entropy, time_ms, lock, log
+│       ├── transport_uart.c    # one send() for whole frames
+│       └── storage_flash.c     # read/write/erase for pair + CRL keys
+├── main.c                      # popopx_init ... popopx_poll loop
+└── selftest/
+    └── conformance.c           # header/offer/credential/CRL sizes
+`,
+    },
+  ],
+};
+
+export const chipPresets: Record<ConfigPresetId, ConfigState> = {
+  esp32s3: { frameSize: 1024, rxQueue: 8192, routes: 16, links: 4, ttl: 16, handshake: 256 },
+  stm32h5: { frameSize: 1024, rxQueue: 8192, routes: 8, links: 2, ttl: 16, handshake: 256 },
+  nrf52840: { frameSize: 512, rxQueue: 4096, routes: 8, links: 2, ttl: 8, handshake: 256 },
+  rp2040: { frameSize: 1024, rxQueue: 8192, routes: 8, links: 2, ttl: 8, handshake: 256 },
 };
 
 export interface ConfigState {
