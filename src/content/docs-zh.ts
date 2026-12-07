@@ -3,6 +3,7 @@ import { SDK_MANIFEST, formatKiB } from "./generated/sdk-manifest";
 
 const V = SDK_MANIFEST.sdk.version;
 const P = SDK_MANIFEST.protocol;
+const MP = SDK_MANIFEST.mobile_profile;
 
 export const docsZh: DocChapter[] = [
   {
@@ -394,7 +395,7 @@ if (rc == POPOPX_OK) {
           ["`popopx/pecs_pairing.h`", "0xB8 offer 与 URI 交换"],
           ["`popopx/pecs_ota.h`", "PXFW 信封、流式验证器、发布者固定"],
           ["`popopx/pecs_ringbuf.h`", "无锁 SPSC 环形缓冲与溢出策略"],
-          ["`popopx/transport.h`", "单函数传输适配器与 BLE GATT 契约"],
+          ["`popopx/transport.h`", "单函数传输接缝；BLE GATT Mobile Profile 桥接以参考实现随仓库发布"],
           ["`popopx/secure_storage.h`", "`popopx_storage`、`popopx_signer` 与 `popopx_identity_provider` 接口"],
         ],
       },
@@ -757,7 +758,7 @@ link_uart_start(&router);               /* u16-LE 长度 + 帧 */`,
   },
   {
     id: "security",
-    number: "08",
+    number: "09",
     group: "security",
     title: "安全模型与存储",
     subtitle: "信任锚、启动门槛、撤销、熵源、v1.2.1 闭环，以及诚实的硬件边界。",
@@ -999,13 +1000,13 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     number: "05",
     group: "platforms",
     title: "移动端档案：BLE GATT 与 UART",
-    subtitle: "整帧传输、授权门禁，以及与 POPOPX Chat 的配对与撤销闭环。",
+    subtitle: "整帧传输、Mobile Profile v0.2 参考桥接，以及与 POPOPX Chat 的配对与撤销闭环。",
     readTime: "8 分钟",
-    updated: "2026-12-06",
+    updated: "2026-12-07",
     blocks: [
       {
         type: "p",
-        text: "本章是手机与其名下设备的对接档案：完整 PECS 帧如何跨过 BLE GATT 或 UART，以及 iOS、Android 与 Desktop 上的 POPOPX Chat 如何完成配对与撤销闭环。SDK 提供契约与验证代码；BLE 协议栈、UART 驱动与手机 UI 属于产品。",
+        text: "本章是手机与其名下设备的对接档案：完整 PECS 帧如何跨过 BLE GATT 或 UART，以及 iOS、Android 与 Desktop 上的 POPOPX Chat 如何完成配对与撤销闭环。自 Mobile Profile v0.2 起，SDK 还随仓库提供设备侧 BLE 参考桥接（ESP32-S3 NimBLE、nRF52840 Zephyr）；手机 UI 属于 POPOPX Chat。字节级服务映射、会话规则与排错见第 06 章《手机端集成》。",
       },
       { type: "h2", text: "唯一的传输形状" },
       {
@@ -1025,16 +1026,16 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       { type: "h2", text: "BLE GATT 档案" },
       {
         type: "p",
-        text: "GATT 适配器契约记录在 `popopx/transport.h`，不以射频代码形式随仓库发布：",
+        text: "GATT 适配器契约记录在 `popopx/transport.h`。自 Mobile Profile v0.2 起，仓库还随附参考桥接——ESP32-S3（NimBLE）与 nRF52840（Zephyr）——由 `CONFIG_APP_BLE_MOBILE` 编译开关启用：",
       },
       {
         type: "list",
         ordered: true,
         items: [
-          "为设备广播一个厂商 service UUID。",
-          "一个 RX 特征接受完整带长度前缀的 D2D 帧写入，并送入 `popopx_transport_receive(link = 1, …)`。",
-          "一个 TX 特征把 `send()` 交来的内容以通知发出。",
-          "超过 ATT MTU 的分片由适配器在注入前重组；SDK 永远只看到整帧。",
+          "广播厂商服务 `5ec50001-…`，暴露五个特征：RX（写入帧）、TX（通知）、Offer（读取）、Auth（凭据邮箱）与 CRL（撤销列表）。",
+          "RX 接受完整带长度前缀的单元写入（`u16 LE` + 一个 D2D 帧），并送入 `popopx_transport_receive(link = 1, …)`。",
+          "TX 把 `send()` 交来的内容按 ATT MTU 分块以通知发出；在手机写入 CCCD 通知位之前不得先发通知。",
+          "超过 ATT MTU 的分片由适配器从连续的 offset-0 写入中重组；SDK 永远只看到整帧。",
         ],
       },
       {
@@ -1093,14 +1094,134 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       {
         type: "callout",
         tone: "warn",
-        title: "是契约，不是随仓库发布的射频代码",
-        text: "SDK 仓库没有二维码渲染器、摄像头扫描器、BLE 协议栈或手机应用。GATT 映射是文档化的契约，承载器是你实现的适配器；手机钱包所需的全部 SDK 侧表面就是 `popopx_pair_respond()`。",
+        title: "是参考桥接，不是手机应用",
+        text: "仓库随 `CONFIG_APP_BLE_MOBILE` 提供设备侧参考桥接与 Mobile Profile 文档；不提供手机应用、二维码渲染器或摄像头扫描器。客户端是 POPOPX Chat，手机钱包所需的全部 SDK 侧表面就是 `popopx_pair_respond()`。",
+      },
+    ],
+  },
+  {
+    id: "mobile-integration",
+    number: "06",
+    group: "platforms",
+    title: "手机端集成：POPOPX Chat ↔ BLE GATT ↔ MCU",
+    subtitle: "在 Mobile Profile v0.2 上完成发现、QR/BLE 配对、所有者签名授权、会话控制与 CRL 撤销闭环。",
+    readTime: "12 分钟",
+    updated: "2026-12-07",
+    blocks: [
+      {
+        type: "p",
+        text: "Mobile Profile v0.2 把手机到设备的整条路径固定下来：一个 GATT 服务、五个特征、一路带长度前缀的帧流，以及一个配网邮箱。参考桥接已随仓库提供：ESP32-S3（NimBLE）与 nRF52840（Zephyr），由 `CONFIG_APP_BLE_MOBILE` 启用；手机侧是 iOS 与 Android 上的 POPOPX Chat。本章跟随一台设备从发现走到撤销，最后列出你实际会遇到的故障与修法。",
+      },
+      {
+        type: "callout",
+        tone: "success",
+        title: "验证等级：编译与模拟验证",
+        text: "两套桥接都在 CI 中编译（ESP32-S3 用 `sdkconfig.mobile.defaults`，nRF52840 用 `prj_mobile.conf`），profile 辅助逻辑由主机侧测试覆盖（`tests/test_ble_profile.c`）。这就是全部主张：已编译、已模拟。没有任何内容认证所有手机机型；硬件在环的联调仍属于集成方的工作。",
+      },
+      { type: "h2", text: "服务映射" },
+      {
+        type: "p",
+        text: "一个厂商服务、五个特征。下列 UUID 是 profile 的一部分——不是 SDK 导出的值——两端必须逐字一致。",
+      },
+      {
+        type: "table",
+        head: ["元素", "UUID", "属性", "用途"],
+        rows: [
+          ["服务", `\`${MP.service_uuid}\``, "—", "手机 ↔ MCU 厂商服务"],
+          ["RX", `\`${MP.characteristics.rx}\``, "Write + Write Without Response", "手机 → 设备：每次写入一个带长度前缀的 PECS 单元"],
+          ["TX", `\`${MP.characteristics.tx}\``, "Notify + CCCD (0x2902)", "设备 → 手机：同样按单元分帧，按 ATT MTU 分块"],
+          ["Offer", `\`${MP.characteristics.offer}\``, "Read", "配对邀约 URI `popopx://pair?v=1&d=…`，UTF-8，无结尾符"],
+          ["Auth", `\`${MP.characteristics.auth}\``, "Read + Write", `凭据邮箱：一个完整的编码后 PC 凭据（≤ ${MP.credential_max_bytes} B）`],
+          ["CRL", `\`${MP.characteristics.crl}\``, "Write + Write Without Response", "一份完整的已签名撤销列表（≤ 1024 B）"],
+        ],
+      },
+      { type: "h2", text: "发现与配对" },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "设备用 `popopx_pair_offer_create()` / `popopx_pair_offer_uri()` 生成自签名邀约；参考桥接把该 URI 作为二维码内容打印到串口控制台，并暴露在 Offer 特征上。URI 在启动后与每次手机连接后重新生成，初始化之前可能为空。",
+          "手机扫描二维码或经 BLE 读取 Offer。两条通道都是公开的；钱包验证的是 0xB8 自签名。建议启用 LE Security Mode 1 链路加密，但它不能替代 Noise 握手。",
+          "手机作为发起方连接，并请求至少 247 字节的 ATT MTU；在期待任何通知之前，必须先写入 TX 上的 CCCD 通知位。",
+          "免编程器配网：手机向 Auth 写入一个完整的编码后凭据。只有当它能解码、`subject` 等于设备自身公钥、签名在固定的移动授权密钥下验证通过，且携带 `PECS_CAP_MESSAGE` 时，设备才接受；随后存放在 `pair` 键下并重新初始化句柄。读取 Auth 返回 `awaiting credential`、`credential stored` 或 `credential rejected (<code>)`。",
+          "固定密钥是 fail-closed 的：`CONFIG_APP_MOBILE_AUTHORITY_PUB_HEX` 是构建期 64 位十六进制固定值，没有运行时设置接口。为空或无法解析时，所有 Auth 与 CRL 写入都会被拒绝，只保留二维码配对通道。",
+        ],
+      },
+      { type: "h2", text: "会话控制" },
+      {
+        type: "p",
+        text: "profile 收敛了握手角色，使两端无需协商即可实现：手机永远是 Noise 发起方，设备是响应方；每次重连都是全新握手——v0.2 没有会话恢复票据，也没有缓存的流量密钥。",
+      },
+      {
+        type: "list",
+        items: [
+          "重密钥只能由手机发起。`popopx_rekey()` 只在 ACTIVE 的发起方槽位上成功，设备上返回 `POPOPX_ERR_NOTFOUND`；设备调用它就偏离了 profile。",
+          "分帧：`u16 LE 长度 | 一个完整 D2D 帧`，长度范围 [34, 1024]。RX 每次写入不超过 `ATT MTU − 3`，更大的单元拆成连续多次 offset-0 写入——GATT Prepare/Execute 长写不属于本 profile（Zephyr 桥接会拒绝非零 offset）。",
+          "流控基于有界队列。手机需要 ATT 级背压时使用带响应的 Write；通知丢失是正常现象，由 64 帧防重放窗口加应用层重试恢复，而不是靠 ack。",
+          "重密钥期间，双向各容忍最多 16 个旧密钥帧（`PECS_REKEY_TOMBSTONE_FRAMES`），超过后会话 fail-closed。",
+        ],
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "设备侧强制配置",
+        code: `popopx_config cfg;
+memset(&cfg, 0, sizeof(cfg));
+cfg.identity = &device_id;        /* 初始化前完成配网 */
+cfg.trust_anchor = issuer_pub;    /* 32 字节 Ed25519 签发者公钥 */
+cfg.storage = &nvs_storage;
+cfg.transport = &ble_transport;   /* link = 1 */
+cfg.policy_caps = PECS_CAP_MESSAGE;
+cfg.link = 1;
+cfg.session_timeout_ms = 30000;   /* 需要单调时钟 */
+cfg.time_ms = monotonic_ms;
+cfg.time_ms_ctx = &clock;`,
+      },
+      {
+        type: "p",
+        text: "超时只覆盖握手与身份绑定阶段。超时会使会话中毒：密钥被擦除、槽位变为 FAILED，后续调用返回 `POPOPX_ERR_STATE`。`POPOPX_EVENT_PEER_DOWN` 仅在槽位曾达到 ACTIVE 时发出，因此需要用 `popopx_peer_state()` 轮询。FAILED 槽位不会被入站握手帧复活：需要重新初始化或主动调用 `popopx_connect()`，并把这一状态呈现给用户，而不是静默重试。",
+      },
+      { type: "h2", text: "撤销闭环" },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "所有者撤销一对 `(subject, serial)`；serial 为 0 表示撤销该 subject 的全部 serial。epoch 递增且永不回滚。",
+          "POPOPX Chat 签名列表，并向 CRL 特征写入恰好一份完整 CRL——无长度前缀，最多 1024 字节。",
+          "设备在固定移动授权密钥下验证签发者与签名，要求 epoch 严格更新（否则 `POPOPX_ERR_VERSION`），并通过 A/B 双槽提交，撕裂写入时保留上一份列表。",
+          "在 `fail_closed = 1` 下，列表缺失、过期或损坏会使授权门禁失败而不是降级放行；门禁在 `popopx_authorization_check()` 与对端握手内部重新检查 CRL。",
+        ],
+      },
+      { type: "h2", text: "常见排错" },
+      {
+        type: "table",
+        head: ["现象", "原因", "修法"],
+        rows: [
+          ["手机收不到任何通知", "TX 上的 CCCD 通知位从未写入", "握手前先订阅 0x2902；TX 不得先发通知"],
+          ["Auth 写入被拒（`POPOPX_ERR_CREDENTIAL`）", "授权公钥固定值为空或无法解析、subject 不匹配，或缺少 `PECS_CAP_MESSAGE`", "设置 `CONFIG_APP_MOBILE_AUTHORITY_PUB_HEX`，并为该设备重新签发凭据"],
+          ["CRL 被拒（`POPOPX_ERR_VERSION`）", "epoch 不严格新于已存列表", "在手机上递增 epoch；不得复用或回滚"],
+          ["帧被丢弃", "单元长度超出 [34, 1024]，或长写 offset 非零", "每个单元在 offset 0 写入一个带长度前缀的帧；请求 MTU ≥ 247"],
+          ["`popopx_init()` 返回 `POPOPX_ERR_TIME`", "设置了 `session_timeout_ms` 却未提供 `cfg.time_ms`", "接入单调毫秒时钟"],
+          ["掉线后手机无法重连", "FAILED 槽位不会被入站握手复活", "重新初始化或用 `popopx_connect()` 重新武装；让用户可见"],
+          ["`popopx_rekey()` 返回 `POPOPX_ERR_NOTFOUND`", "在设备（响应方）上调用了它", "只有手机发起重密钥"],
+          ["Offer 读到空内容", "在初始化前读取，或已被消费", "等待初始化；每次手机连接后重新读取"],
+        ],
+      },
+      {
+        type: "callout",
+        tone: "info",
+        title: "参考实现，以 profile 为界",
+        text: "两套桥接是同一时刻只服务一部手机的参考实现，仅在 CI 中编译验证——不是对所有手机机型或协议栈版本的认证。若产品需要多连接或不同的 GATT 布局，以 profile 文档与 `tests/test_ble_profile.c` 为契约，并保持单元分帧不变。",
+      },
+      {
+        type: "p",
+        text: "规范来源是 SDK 仓库的 `docs/zh-Hans/mobile-profile.md`（英文版 `docs/en/mobile-profile.md`）；本章是站点对同一份 v0.2 profile 的集成走查。",
       },
     ],
   },
   {
     id: "benchmarks",
-    number: "06",
+    number: "07",
     group: "tools",
     title: "基准与平台说明",
     subtitle: "实测主机数据、v1.2.1 示例的 CI 尺寸档位，以及在你的板子上要重测什么。",
@@ -1407,7 +1528,7 @@ void popopx_pal_set(const popopx_pal *pal);`,
   },
   {
     id: "conformance",
-    number: "07",
+    number: "08",
     group: "conformance",
     title: "一致性：错误码、能力位与冻结尺寸",
     subtitle: `声称支持 PECS v${V} 之前，移植与产品必须满足的表格。`,
@@ -1505,7 +1626,7 @@ void popopx_pal_set(const popopx_pal *pal);`,
   },
   {
     id: "security-closure",
-    number: "09",
+    number: "10",
     group: "security",
     title: "v1.2.1 安全闭环",
     subtitle: "来自 v1.2.0 对抗性审查的六项闭环——线格式相同，状态更严格。",

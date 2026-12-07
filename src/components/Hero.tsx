@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Button } from "glisse";
 import { useSite } from "../i18n";
-import { scrollToSection } from "../lib/site";
+import { mobileProfileBadge, scrollToSection } from "../lib/site";
 import { ArrowRight, Check, ChevronDown, Github, Shield } from "./Icons";
 import { Reveal } from "./ui";
 
@@ -41,6 +41,7 @@ export function Hero() {
   const { t, locale } = useSite();
   const p = t.hero.passport;
   const zh = locale === "zh";
+  const mp = mobileProfileBadge(locale);
 
   return (
     <section id="overview" className="relative overflow-hidden pb-20 pt-28 sm:pt-32 lg:pb-28 lg:pt-40">
@@ -56,13 +57,29 @@ export function Hero() {
       <div className="relative mx-auto grid max-w-[1280px] items-center gap-14 px-4 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:gap-12 lg:px-8">
         <div>
           <Reveal>
-            <span className="chip border-brand-400/25 bg-brand-500/[0.12] !text-brand-200">
-              <span className="relative flex h-1.5 w-1.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-signal-400 opacity-60" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-signal-400" />
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="chip border-brand-400/25 bg-brand-500/[0.12] !text-brand-200">
+                <span className="relative flex h-1.5 w-1.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-signal-400 opacity-60" />
+                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-signal-400" />
+                </span>
+                {t.hero.badge}
               </span>
-              {t.hero.badge}
-            </span>
+              <button
+                type="button"
+                onClick={() => {
+                  window.location.hash = "docs/mobile-integration";
+                  scrollToSection("docs", false);
+                }}
+                aria-label={t.hero.mobileProfile.openChapter}
+                className="focus-ring chip border-signal-500/30 bg-signal-500/[0.07] !text-signal-300 transition hover:border-signal-400/50 hover:!text-signal-200"
+              >
+                {mp.label} · Mobile Profile {mp.version} · {mp.statusShort}
+              </button>
+              <span className="chip border-white/[0.1] !text-white/40">
+                {t.hero.mobileProfile.verification} · {mp.verification}
+              </span>
+            </div>
           </Reveal>
 
           <Reveal delay={60}>

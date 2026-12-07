@@ -23,7 +23,7 @@ export const SDK_MANIFEST = {
   "ci": {
     "budget_run": 47720704686,
     "measured_sdk_commit": "28366e4",
-    "coverage_floor_pct": 88
+    "coverage_floor_pct": 93
   },
   "protocol": {
     "suite": "Noise_XX_25519_ChaChaPoly_SHA256",
@@ -197,14 +197,19 @@ export const SDK_MANIFEST = {
           "en": "BLE GATT",
           "zh": "BLE GATT"
         },
-        "status": "contract",
+        "status": "reference",
         "note": {
-          "en": "Documented GATT contract: one RX/TX characteristic pair carrying whole frames. MTU fragmentation and the BLE stack are application work.",
-          "zh": "已文档化的 GATT 契约：一对 RX/TX 特征承载整帧。MTU 分片与 BLE 协议栈由应用实现。"
+          "en": "Mobile Profile v0.2 reference bridges for ESP32-S3 (NimBLE) and nRF52840 (Zephyr): one phone at a time, length-prefixed reassembly, MTU-chunked notifications with completion backpressure, and a verified provisioning mailbox.",
+          "zh": "ESP32-S3（NimBLE）与 nRF52840（Zephyr）的 Mobile Profile v0.2 参考桥接：同一时刻仅一部手机、长度前缀重组、按 MTU 分块且带完成回调的背压通知，以及经校验的配网邮箱。"
         },
         "evidence": [
-          "include/popopx/transport.h",
-          "docs/en/mobile-profile.md"
+          "examples/esp32/main/app_ble_mobile.c",
+          "examples/zephyr_nrf52/src/app_ble_mobile.c",
+          "examples/interop/pecs_ble_profile.h",
+          "tests/test_ble_profile.c",
+          "docs/en/mobile-profile.md",
+          "docs/zh-Hans/mobile-profile.md",
+          "include/popopx/transport.h"
         ]
       },
       {
@@ -300,6 +305,22 @@ export const SDK_MANIFEST = {
         ]
       }
     ]
+  },
+  "mobile_profile": {
+    "profile_version": "v0.2",
+    "service_uuid": "5ec50001-706f-4f70-8a2b-706f706f7821",
+    "characteristics": {
+      "rx": "5ec50002-706f-4f70-8a2b-706f706f7821",
+      "tx": "5ec50003-706f-4f70-8a2b-706f706f7821",
+      "offer": "5ec50004-706f-4f70-8a2b-706f706f7821",
+      "auth": "5ec50005-706f-4f70-8a2b-706f706f7821",
+      "crl": "5ec50006-706f-4f70-8a2b-706f706f7821"
+    },
+    "phone_role": "initiator",
+    "device_role": "responder",
+    "max_frame_bytes": 1024,
+    "credential_max_bytes": 193,
+    "verification_level": "compile_and_simulated"
   },
   "release": {
     "from": "1.2.0",

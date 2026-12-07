@@ -5,6 +5,7 @@ import type {
   ArtifactTabId,
   AuthScopeId,
   DemoChipId,
+  DemoStepTagId,
   DisclosureGroupId,
   ProvisioningCopy,
 } from "../content/types";
@@ -57,6 +58,32 @@ const DISCLOSURE_TONES: Record<
     borderColor: "rgba(255,255,255,0.10)",
     background: "rgba(255,255,255,0.02)",
     marker: <Info size={10} className="mt-[2px] shrink-0 text-white/35" />,
+  },
+};
+
+const STEP_TAG_TONES: Record<
+  DemoStepTagId,
+  { color: string; borderColor: string; background: string }
+> = {
+  "web-crypto": {
+    color: "#7ef0bd",
+    borderColor: "rgba(126,240,189,0.22)",
+    background: "rgba(126,240,189,0.04)",
+  },
+  "pecs-bytes": {
+    color: "#b6b3ff",
+    borderColor: "rgba(125,122,255,0.25)",
+    background: "rgba(125,122,255,0.05)",
+  },
+  "simulated-transport": {
+    color: "#f5c97a",
+    borderColor: "rgba(245,201,122,0.15)",
+    background: "rgba(245,201,122,0.035)",
+  },
+  "hardware-required": {
+    color: "rgba(255,255,255,0.55)",
+    borderColor: "rgba(255,255,255,0.10)",
+    background: "rgba(255,255,255,0.02)",
   },
 };
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -989,6 +1016,20 @@ export function ProvisioningDemo() {
                 </div>
                 <div className="mt-1 pl-7 font-mono text-[8px] uppercase leading-snug tracking-[0.08em] text-white/25">
                   {step.note}
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1 pl-7">
+                  {step.tags.map((tag) => {
+                    const tone = STEP_TAG_TONES[tag];
+                    return (
+                      <span
+                        key={tag}
+                        className="rounded-full border px-1.5 py-px font-mono text-[7.5px] uppercase tracking-[0.06em]"
+                        style={{ color: tone.color, borderColor: tone.borderColor, background: tone.background }}
+                      >
+                        {p.stepTags[tag]}
+                      </span>
+                    );
+                  })}
                 </div>
               </li>
             );

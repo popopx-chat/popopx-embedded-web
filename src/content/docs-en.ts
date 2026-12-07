@@ -3,6 +3,7 @@ import { SDK_MANIFEST, formatKiB } from "./generated/sdk-manifest";
 
 const V = SDK_MANIFEST.sdk.version;
 const P = SDK_MANIFEST.protocol;
+const MP = SDK_MANIFEST.mobile_profile;
 
 export const docsEn: DocChapter[] = [
   {
@@ -394,7 +395,7 @@ if (rc == POPOPX_OK) {
           ["`popopx/pecs_pairing.h`", "0xB8 offer and URI exchange"],
           ["`popopx/pecs_ota.h`", "PXFW envelope, streaming verifier, publisher pinning"],
           ["`popopx/pecs_ringbuf.h`", "Lock-free SPSC rings and the overflow policy"],
-          ["`popopx/transport.h`", "One-function transport adapter and BLE GATT contract"],
+          ["`popopx/transport.h`", "One-function transport seam; the BLE GATT Mobile Profile bridges ship as reference"],
           ["`popopx/secure_storage.h`", "`popopx_storage`, `popopx_signer` and `popopx_identity_provider` interfaces"],
         ],
       },
@@ -757,7 +758,7 @@ link_uart_start(&router);               /* u16-LE length + frame */`,
   },
   {
     id: "security",
-    number: "08",
+    number: "09",
     group: "security",
     title: "Security model and storage",
     subtitle: "Trust anchors, startup gates, revocation, entropy, the v1.2.1 closures and the honest hardware boundary.",
@@ -999,13 +1000,13 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     number: "05",
     group: "platforms",
     title: "Mobile profile: BLE GATT and UART",
-    subtitle: "Whole-frame transports, the authorization gate, and the POPOPX Chat pairing and revocation loop.",
+    subtitle: "Whole-frame transports, the Mobile Profile v0.2 bridges, and the POPOPX Chat pairing and revocation loop.",
     readTime: "8 min",
-    updated: "2026-12-06",
+    updated: "2026-12-07",
     blocks: [
       {
         type: "p",
-        text: "This chapter is the integration profile for phones and the devices they own: how whole PECS frames cross BLE GATT or UART, and how POPOPX Chat on iOS, Android and Desktop completes the pairing and revocation loop. The SDK ships the contracts and the verification code; the BLE stack, the UART driver and the phone UI belong to the product.",
+        text: "This chapter is the integration profile for phones and the devices they own: how whole PECS frames cross BLE GATT or UART, and how POPOPX Chat on iOS, Android and Desktop completes the pairing and revocation loop. Since Mobile Profile v0.2 the SDK also ships reference device-side BLE bridges (ESP32-S3 NimBLE, nRF52840 Zephyr); the phone UI belongs to POPOPX Chat. The byte-level service map, session rules and troubleshooting live in the Mobile integration chapter (06).",
       },
       { type: "h2", text: "One transport shape" },
       {
@@ -1025,16 +1026,16 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       { type: "h2", text: "BLE GATT profile" },
       {
         type: "p",
-        text: "The documented GATT adapter contract lives in `popopx/transport.h` and is not shipped as radio code:",
+        text: "The GATT adapter contract lives in `popopx/transport.h`. Since Mobile Profile v0.2 the repository also ships reference bridges — ESP32-S3 (NimBLE) and nRF52840 (Zephyr) — behind `CONFIG_APP_BLE_MOBILE`:",
       },
       {
         type: "list",
         ordered: true,
         items: [
-          "Advertise one vendor service UUID for the device.",
-          "One RX characteristic accepts writes of complete length-prefixed D2D frames and feeds them to `popopx_transport_receive(link = 1, …)`.",
-          "One TX characteristic notifies with whatever `send()` is handed.",
-          "Fragments larger than the ATT MTU are reassembled by the adapter before injection; the SDK only ever sees whole frames.",
+          "Advertise the vendor service `5ec50001-…` with five characteristics: RX (write frames), TX (notify), Offer (read), Auth (credential mailbox) and CRL (revocation list).",
+          "RX accepts writes of complete length-prefixed units (`u16 LE` + one D2D frame) and feeds them to `popopx_transport_receive(link = 1, …)`.",
+          "TX notifies with whatever `send()` is handed — chunked to the ATT MTU — and must not notify before the phone writes the CCCD notify bit.",
+          "Fragments larger than the ATT MTU are reassembled by the adapter from consecutive offset-0 writes; the SDK only ever sees whole frames.",
         ],
       },
       {
@@ -1093,14 +1094,134 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       {
         type: "callout",
         tone: "warn",
-        title: "Contract, not shipped radio code",
-        text: "There is no QR renderer, camera scanner, BLE stack or phone app in the SDK repository. The GATT mapping is a documented contract, the bearer is an adapter you implement, and `popopx_pair_respond()` is the whole SDK-side surface the phone wallet needs.",
+        title: "Reference bridges, not a phone app",
+        text: "The repository ships the device-side reference bridges behind `CONFIG_APP_BLE_MOBILE` and the Mobile Profile doc; it does not ship a phone app, QR renderer or camera scanner. POPOPX Chat is the client, and `popopx_pair_respond()` is the whole SDK-side surface the wallet needs.",
+      },
+    ],
+  },
+  {
+    id: "mobile-integration",
+    number: "06",
+    group: "platforms",
+    title: "Mobile integration: POPOPX Chat ↔ BLE GATT ↔ MCU",
+    subtitle: "Discovery, QR/BLE pairing, owner-signed authorization, session control and the CRL loop over Mobile Profile v0.2.",
+    readTime: "12 min",
+    updated: "2026-12-07",
+    blocks: [
+      {
+        type: "p",
+        text: "Mobile Profile v0.2 pins the whole phone-to-device path: one GATT service with five characteristics, one length-prefixed frame stream and one provisioning mailbox. Reference bridges ship for ESP32-S3 (NimBLE) and nRF52840 (Zephyr) behind `CONFIG_APP_BLE_MOBILE`; the phone side is POPOPX Chat on iOS and Android. This chapter follows one device from discovery to revocation and ends with the failures you will actually see.",
+      },
+      {
+        type: "callout",
+        tone: "success",
+        title: "Verification level: Compile & Simulated",
+        text: "Both bridges compile in CI (`sdkconfig.mobile.defaults` on ESP32-S3, `prj_mobile.conf` on nRF52840) and the profile helpers are covered by host tests (`tests/test_ble_profile.c`). That is the claim: compiled and simulated. Nothing here certifies every phone model; hardware-in-the-loop bring-up stays with the integrator.",
+      },
+      { type: "h2", text: "The service map" },
+      {
+        type: "p",
+        text: "One vendor service, five characteristics. The UUIDs below are part of the profile — not values exported by the SDK — and both ends must use them verbatim.",
+      },
+      {
+        type: "table",
+        head: ["Element", "UUID", "Properties", "Purpose"],
+        rows: [
+          ["Service", `\`${MP.service_uuid}\``, "—", "Phone ↔ MCU vendor service"],
+          ["RX", `\`${MP.characteristics.rx}\``, "Write + Write Without Response", "Phone → device: one length-prefixed PECS unit per write"],
+          ["TX", `\`${MP.characteristics.tx}\``, "Notify + CCCD (0x2902)", "Device → phone: same unit framing, chunked to the ATT MTU"],
+          ["Offer", `\`${MP.characteristics.offer}\``, "Read", "Pairing offer URI `popopx://pair?v=1&d=…`, UTF-8, no terminator"],
+          ["Auth", `\`${MP.characteristics.auth}\``, "Read + Write", `Credential mailbox: one encoded PC credential (≤ ${MP.credential_max_bytes} B)`],
+          ["CRL", `\`${MP.characteristics.crl}\``, "Write + Write Without Response", "One complete signed revocation list (≤ 1024 B)"],
+        ],
+      },
+      { type: "h2", text: "Discovery and pairing" },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "The device creates a self-signed offer with `popopx_pair_offer_create()` / `popopx_pair_offer_uri()`; the reference bridges print the URI on the serial console as the QR content and expose it on Offer. The URI is regenerated after boot and after each phone connection, and may be empty before initialisation.",
+          "The phone scans the QR or reads Offer over BLE. Both channels are public; the 0xB8 self-signature is what the wallet verifies. LE Security Mode 1 pairing is recommended but is not a substitute for the Noise handshake.",
+          "The phone connects as the initiator and requests an ATT MTU of at least 247 bytes; it must write the CCCD notify bit on TX before expecting any notification.",
+          "Provisioning without a programmer: the phone writes one complete encoded credential to Auth. The device accepts it only if it decodes, `subject` equals its own public key, the signature verifies under the pinned mobile-authority key and it carries `PECS_CAP_MESSAGE`; it is stored under `pair` and the handle is reinitialised. Auth reads back `awaiting credential`, `credential stored` or `credential rejected (<code>)`.",
+          "Pinning is fail-closed: `CONFIG_APP_MOBILE_AUTHORITY_PUB_HEX` is a build-time 64-hex pin with no runtime setter. An empty or unparsable pin rejects every Auth and CRL write and leaves QR pairing as the only path.",
+        ],
+      },
+      { type: "h2", text: "Session control" },
+      {
+        type: "p",
+        text: "The profile narrows the handshake roles so both ends can be written without negotiation: the phone is always the Noise initiator, the device is the responder, and every reconnect starts a fresh handshake — v0.2 has no resumption tickets and no cached traffic keys.",
+      },
+      {
+        type: "list",
+        items: [
+          "Rekey is phone-driven only. `popopx_rekey()` succeeds on ACTIVE initiator slots and returns `POPOPX_ERR_NOTFOUND` on the device; a device that calls it is out of profile.",
+          "Framing: `u16 LE length | one complete D2D frame`, length in [34, 1024]. RX writes stay at or below `ATT MTU − 3` and larger units are split over consecutive writes at offset 0 — GATT Prepare/Execute long writes are not part of the profile (the Zephyr bridge rejects a non-zero offset).",
+          "Flow control is bounded-queue based. Use Write with response when the phone needs ATT backpressure; notification loss is normal and is recovered by the 64-frame anti-replay window plus application retries, not by acks.",
+          "During a rekey up to 16 old-key frames (`PECS_REKEY_TOMBSTONE_FRAMES`) are tolerated in both directions before the session fails closed.",
+        ],
+      },
+      {
+        type: "code",
+        lang: "c",
+        title: "mandatory device-side configuration",
+        code: `popopx_config cfg;
+memset(&cfg, 0, sizeof(cfg));
+cfg.identity = &device_id;        /* provisioned before init */
+cfg.trust_anchor = issuer_pub;    /* 32-byte Ed25519 issuer key */
+cfg.storage = &nvs_storage;
+cfg.transport = &ble_transport;   /* link = 1 */
+cfg.policy_caps = PECS_CAP_MESSAGE;
+cfg.link = 1;
+cfg.session_timeout_ms = 30000;   /* needs a monotonic clock */
+cfg.time_ms = monotonic_ms;
+cfg.time_ms_ctx = &clock;`,
+      },
+      {
+        type: "p",
+        text: "The timeout covers the handshake and identity bind only. Expiry poisons the session: keys are wiped, the slot becomes FAILED, and later calls fail with `POPOPX_ERR_STATE`. `POPOPX_EVENT_PEER_DOWN` is emitted only if the slot had reached ACTIVE, so poll `popopx_peer_state()`. A FAILED slot is not revived by inbound handshake frames: re-initialise or call `popopx_connect()` deliberately, and surface the condition instead of retrying silently.",
+      },
+      { type: "h2", text: "The revocation loop" },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "The owner revokes a `(subject, serial)` pair; serial 0 revokes every serial of that subject. The epoch increments and never rolls back.",
+          "POPOPX Chat signs the list and writes exactly one complete CRL to the CRL characteristic — no length prefix, at most 1024 bytes.",
+          "The device verifies issuer and signature under the pinned mobile-authority key, requires the epoch to be strictly newer (`POPOPX_ERR_VERSION` otherwise) and commits through the A/B slot pair, keeping the previous list on a torn write.",
+          "Under `fail_closed = 1` a missing, stale or corrupt list fails the authorization gate instead of degrading; the gate re-checks the CRL inside `popopx_authorization_check()` and the peer handshake.",
+        ],
+      },
+      { type: "h2", text: "When it does not work" },
+      {
+        type: "table",
+        head: ["Symptom", "Cause", "Fix"],
+        rows: [
+          ["No notifications on the phone", "CCCD notify bit never written on TX", "Subscribe to 0x2902 before the handshake; TX must not notify first"],
+          ["Auth write rejected (`POPOPX_ERR_CREDENTIAL`)", "Empty or unparsable authority pin, subject mismatch, or missing `PECS_CAP_MESSAGE`", "Set `CONFIG_APP_MOBILE_AUTHORITY_PUB_HEX` and reissue the credential for this device"],
+          ["CRL rejected (`POPOPX_ERR_VERSION`)", "Epoch is not strictly newer than the stored list", "Bump the epoch on the phone; never reuse or roll back"],
+          ["Frames dropped", "Unit length outside [34, 1024], or a long write with non-zero offset", "One length-prefixed frame per unit at offset 0; request MTU ≥ 247"],
+          ["`popopx_init()` fails with `POPOPX_ERR_TIME`", "`session_timeout_ms` set without `cfg.time_ms`", "Wire a monotonic millisecond clock"],
+          ["Phone cannot reconnect after a drop", "FAILED slot is not revived by inbound handshakes", "Re-initialise or re-arm with `popopx_connect()`; make it visible to the user"],
+          ["`popopx_rekey()` returns `POPOPX_ERR_NOTFOUND`", "Called on the device (responder)", "Only the phone initiates rekey"],
+          ["Offer reads empty", "Read before initialisation, or already consumed", "Wait for init; re-read after each phone connection"],
+        ],
+      },
+      {
+        type: "callout",
+        tone: "info",
+        title: "Reference, at profile scope",
+        text: "The bridges are reference implementations for one phone at a time, compiled in CI — not a certification across every phone model or stack version. If your product needs multiple concurrent connections or a different GATT layout, treat the profile doc and `tests/test_ble_profile.c` as the contract and keep the unit framing.",
+      },
+      {
+        type: "p",
+        text: "The normative source is `docs/en/mobile-profile.md` in the SDK repository; this chapter is the site's integration walkthrough of the same v0.2 profile.",
       },
     ],
   },
   {
     id: "benchmarks",
-    number: "06",
+    number: "07",
     group: "tools",
     title: "Benchmarks and platform notes",
     subtitle: "Measured host numbers, CI size tiers for the v1.2.1 examples, and what to re-measure on your board.",
@@ -1407,7 +1528,7 @@ void popopx_pal_set(const popopx_pal *pal);`,
   },
   {
     id: "conformance",
-    number: "07",
+    number: "08",
     group: "conformance",
     title: "Conformance: errors, caps and frozen sizes",
     subtitle: `The tables a port and a product must satisfy before claiming PECS v${V}.`,
@@ -1505,7 +1626,7 @@ void popopx_pal_set(const popopx_pal *pal);`,
   },
   {
     id: "security-closure",
-    number: "09",
+    number: "10",
     group: "security",
     title: "v1.2.1 security closure",
     subtitle: "Six closures from the adversarial review of v1.2.0 — same wire format, stricter state.",

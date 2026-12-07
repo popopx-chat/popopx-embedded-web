@@ -1,6 +1,7 @@
 import { useSite } from "../i18n";
 import type { ModeId } from "../content/types";
 import { SDK_MANIFEST, type TransportStatus } from "../content/generated/sdk-manifest";
+import { mobileProfileBadge } from "../lib/site";
 import { Check } from "./Icons";
 import { Reveal, SectionHeading } from "./ui";
 
@@ -146,6 +147,7 @@ export function HowItWorks() {
   const { t, locale } = useSite();
   const h = t.how;
   const d = h.diagram;
+  const mp = mobileProfileBadge(locale);
   const lan = TONES.lan;
   const relay = TONES.relay;
   const d2d = TONES.d2d;
@@ -337,6 +339,16 @@ export function HowItWorks() {
                       </span>
                       <div className="min-w-0">
                         <span className="block text-[11.5px] leading-relaxed text-white/48">{entry.note[locale]}</span>
+                        {entry.id === "ble-gatt" && (
+                          <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span className="rounded-full border border-signal-500/25 bg-signal-500/[0.06] px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-[0.1em] text-signal-300/80">
+                              Mobile Profile {mp.version}
+                            </span>
+                            <span className="rounded-full border border-white/[0.12] px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-[0.1em] text-white/45">
+                              {mp.verification}
+                            </span>
+                          </span>
+                        )}
                         <span
                           lang="en"
                           className="mt-1 block truncate font-mono text-[9px] leading-relaxed text-white/25"

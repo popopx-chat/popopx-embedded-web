@@ -89,6 +89,10 @@ export interface HeroCopy {
   tertiaryCta: string;
   trustLine: string;
   stats: { value: string; label: string; sub: string }[];
+  mobileProfile: {
+    verification: string;
+    openChapter: string;
+  };
   passport: {
     label: string;
     chip: string;
@@ -454,6 +458,7 @@ export interface GuideCopy {
 export type AuthScopeId = "sensor.read" | "gpio.control" | "d2d.relay" | "ota.verify";
 export type DemoChipId = "esp32s3" | "stm32h5" | "nrf52840" | "linux";
 export type DemoStepId = "offer" | "scan" | "sign" | "enforce";
+export type DemoStepTagId = "web-crypto" | "pecs-bytes" | "simulated-transport" | "hardware-required";
 export type ArtifactTabId = "auth" | "credential" | "crl";
 
 export interface DemoScopeCopy {
@@ -481,7 +486,8 @@ export interface ProvisioningCopy {
   badge: string;
   title: string;
   lead: string;
-  steps: { id: DemoStepId; label: string; note: string }[];
+  steps: { id: DemoStepId; label: string; note: string; tags: DemoStepTagId[] }[];
+  stepTags: Record<DemoStepTagId, string>;
   mcuTitle: string;
   chipLabel: string;
   chips: DemoChipCopy[];

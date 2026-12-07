@@ -85,12 +85,16 @@ export const siteEn: SiteWithoutChapters = {
     tagline:
       "No cloud backend to build. From POPOPX Chat on your phone or computer: send end-to-end encrypted messages, receive live alerts, and let devices talk to each other directly — locally, or through a relay you host yourself.",
     description:
-      "Flash one C11 SDK onto an ESP32-S3, STM32, nRF52840, RP2040 or Linux device. The board gets its own Ed25519 identity, pairs with your phone by QR once, then exchanges encrypted messages with POPOPX Chat or other boards — over the reference UART link or a BLE/Wi-Fi adapter you integrate. No cloud account, no monthly fee.",
+      "Flash one C11 SDK onto an ESP32-S3, STM32, nRF52840, RP2040 or Linux device. The board gets its own Ed25519 identity, pairs with your phone by QR once, then exchanges encrypted messages with POPOPX Chat or other boards — over the reference UART link, the BLE GATT Mobile Profile v0.2 bridges (ESP32-S3 NimBLE, nRF52840 Zephyr), or a Wi-Fi adapter you integrate. No cloud account, no monthly fee.",
     primaryCta: "15-minute quickstart",
     secondaryCta: "2-minute pairing walkthrough",
     tertiaryCta: "Star on GitHub",
     trustLine:
       "Reference builds: ESP32-S3 (ESP-IDF) · STM32F407 / H563 (CMSIS) · nRF52840 (Zephyr) · RP2040 (Pico SDK) · POSIX. In-tree PALs: FreeRTOS · Zephyr · bare-metal.",
+    mobileProfile: {
+      verification: "Verification",
+      openChapter: "Open the Mobile Integration chapter",
+    },
     stats: [
       {
         value: "0",
@@ -124,7 +128,7 @@ export const siteEn: SiteWithoutChapters = {
         { k: "Role", v: "Temperature sensor" },
         { k: "Public key", v: "ed25519:9tK…Qe4" },
         { k: "Session", v: "Noise_XX_25519_ChaChaPoly_SHA256" },
-        { k: "Transport", v: "UART · BLE GATT adapter" },
+        { k: "Transport", v: "UART · BLE GATT (Mobile Profile v0.2)" },
       ],
       footer: "Signed on-device · verified by the peer",
       governed: "GOVERNED BY",
@@ -166,7 +170,7 @@ export const siteEn: SiteWithoutChapters = {
         summary:
           "Phone and device on the same network or within radio range talk straight to each other: UART on the bench, BLE GATT in range, a Wi-Fi UDP link on the LAN. No internet required.",
         bullets: [
-          "UART and POSIX are reference implementations in the repo; BLE GATT and Wi-Fi LAN are adapter contracts you integrate.",
+          "UART, POSIX and the BLE GATT Mobile Profile v0.2 bridges (ESP32-S3 NimBLE, nRF52840 Zephyr) are reference implementations in the repo; Wi-Fi LAN remains an adapter contract you integrate.",
           "Point-to-point session between the phone and the board; if the uplink is down, local control still works.",
         ],
         tag: "No internet needed",
@@ -656,7 +660,7 @@ export const siteEn: SiteWithoutChapters = {
         icon: "network",
         title: "Device-to-device, relay optional",
         description:
-          "Any link whose adapter carries whole frames can run Noise directly between two devices: the reference UART, or a BLE GATT / CAN-FD / Wi-Fi adapter you integrate. The self-hosted relay is optional and never a mandatory hop.",
+          "Any link whose adapter carries whole frames can run Noise directly between two devices: the reference UART or the BLE GATT Mobile Profile bridges, or a CAN-FD / Wi-Fi adapter you integrate. The self-hosted relay is optional and never a mandatory hop.",
         metric: "0",
         metricLabel: "relays required",
         tag: "Topology",
@@ -753,7 +757,7 @@ export const siteEn: SiteWithoutChapters = {
         id: "d2d",
         label: "Device-to-device sessions",
         values: {
-          popopx: { kind: "yes", text: "UART reference · BLE/Wi-Fi/CAN adapters" },
+          popopx: { kind: "yes", text: "UART + BLE GATT reference bridges · Wi-Fi/CAN adapters" },
           "esp-mqtt": { kind: "no", text: "Broker-mediated" },
           aws: { kind: "no", text: "Cloud-mediated" },
           tb: { kind: "no", text: "Server-mediated" },
@@ -1079,7 +1083,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         "Storage commits through crl_a / crl_b plus the crl_commit marker: erase the inactive slot, write the new list, then the marker. A torn slot or marker is POPOPX_ERR_CORRUPT.",
         "Epoch must strictly increase; a stale list or an epoch rollback is rejected rather than silently reused.",
         "Serial 0 revokes every serial issued by that issuer.",
-        "The SDK ships no HTTP, BLE or QR distribution channel. Choose one and enforce crl_max_age_s / fail_closed locally.",
+        "The SDK defines no automatic distribution channel beyond the Mobile Profile's CRL characteristic. Choose QR, HTTP, USB or your companion app, and enforce crl_max_age_s / fail_closed locally.",
       ],
       layout: [
         { field: "magic + version + flags", bytes: "4", note: "“PR”, version 1" },
@@ -1536,9 +1540,9 @@ I (356) PECS: [PECS] message on lamp: on`,
         },
         {
           title: "Second physical node",
-          file: "link_uart.c · BLE adapter",
+          file: "link_uart.c · app_ble_mobile.c",
           description:
-            "Complete the 0xB8 pairing and credential exchange between two boards over the reference UART link or a BLE GATT adapter.",
+            "Complete the 0xB8 pairing and credential exchange between two boards over the reference UART link or the BLE GATT Mobile Profile bridges.",
         },
         {
           title: "CRL delivery",
@@ -1655,11 +1659,17 @@ I (356) PECS: [PECS] message on lamp: on`,
       title: "Watch the cryptographic pairing loop, step by step.",
       lead: "A split-screen walkthrough of the production flow: the MCU issues a self-signed 0xB8 pairing offer, the phone wallet grants scoped permissions, signs a canonical POPOPX_AUTHORIZATION with Ed25519, and the device verifies offline. The cryptography is real; the phone, link and MCU shell around it are simulated and labeled below.",
       steps: [
-        { id: "offer", label: "Hardware issues QR", note: "Real 121-byte 0xB8 offer" },
-        { id: "scan", label: "Phone scans & selects", note: "Scopes + validity" },
-        { id: "sign", label: "Private-key signature", note: "RFC 8785 canonical JSON" },
-        { id: "enforce", label: "Offline verify & revoke", note: "Command, tamper, CRL" },
+        { id: "offer", label: "Hardware issues QR", note: "Real 121-byte 0xB8 offer", tags: ["pecs-bytes", "hardware-required"] },
+        { id: "scan", label: "Phone scans & selects", note: "Scopes + validity", tags: ["simulated-transport"] },
+        { id: "sign", label: "Private-key signature", note: "RFC 8785 canonical JSON", tags: ["web-crypto"] },
+        { id: "enforce", label: "Offline verify & revoke", note: "Command, tamper, CRL", tags: ["web-crypto", "pecs-bytes", "hardware-required"] },
       ],
+      stepTags: {
+        "web-crypto": "Real Web Crypto",
+        "pecs-bytes": "Real PECS Bytes",
+        "simulated-transport": "Simulated Transport",
+        "hardware-required": "Hardware Required",
+      },
       mcuTitle: "MCU hardware simulator",
       chipLabel: "Target silicon",
       chips: [

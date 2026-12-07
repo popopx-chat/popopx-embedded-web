@@ -3,8 +3,8 @@
   "sdk": {
     "version": "1.2.1",
     "release_commit": "28366e4",
-    "source_commit": "75c3ac744514992830eb70dd5a505d3830e241b3",
-    "manifest_sha256": "e6eaebd2f031aad56156b47ca993af99431efc2556977f9092174cfe402cc34c",
+    "source_commit": "bd1390cc7dab9dc985e91ccf09c1811e9c432d42",
+    "manifest_sha256": "e8280b7eea3514a834f38af6c985c92d976adfa4ccc764fa95fbc22ab441e07e",
     "verified": "2026-12-07"
   }
 }

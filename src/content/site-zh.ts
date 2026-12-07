@@ -85,12 +85,16 @@ export const siteZh: SiteWithoutChapters = {
     tagline:
       "无需自建云后台：直接用 POPOPX Chat 手机 / 电脑端收发端到端加密消息、接收实时告警，并让设备之间直接联动——本地直连，或经你自己托管的中继。",
     description:
-      "把同一个 C11 SDK 烧进 ESP32-S3、STM32、nRF52840、RP2040 或 Linux 设备，板子就拥有自己的 Ed25519 身份。扫一次二维码与手机配对后，它就能与 POPOPX Chat 或其他设备交换加密消息——走参考 UART 链路，或经你自行集成的 BLE / Wi-Fi 适配器。没有云账号，也没有月费。",
+      "把同一个 C11 SDK 烧进 ESP32-S3、STM32、nRF52840、RP2040 或 Linux 设备，板子就拥有自己的 Ed25519 身份。扫一次二维码与手机配对后，它就能与 POPOPX Chat 或其他设备交换加密消息——走参考 UART 链路、BLE GATT Mobile Profile v0.2 参考桥接（ESP32-S3 NimBLE、nRF52840 Zephyr），或经你自行集成的 Wi-Fi 适配器。没有云账号，也没有月费。",
     primaryCta: "15 分钟上手",
     secondaryCta: "2 分钟配对演练",
     tertiaryCta: "GitHub 加星",
     trustLine:
       "参考构建：ESP32-S3（ESP-IDF）· STM32F407 / H563（CMSIS）· nRF52840（Zephyr）· RP2040（Pico SDK）· POSIX。内置 PAL：FreeRTOS · Zephyr · 裸机。",
+    mobileProfile: {
+      verification: "验证等级",
+      openChapter: "打开手机端集成章节",
+    },
     stats: [
       {
         value: "0",
@@ -124,7 +128,7 @@ export const siteZh: SiteWithoutChapters = {
         { k: "角色", v: "温度传感器" },
         { k: "公钥", v: "ed25519:9tK…Qe4" },
         { k: "会话", v: "Noise_XX_25519_ChaChaPoly_SHA256" },
-        { k: "传输", v: "UART · BLE GATT 适配器" },
+        { k: "传输", v: "UART · BLE GATT（Mobile Profile v0.2）" },
       ],
       footer: "设备端签名 · 对端验证",
       governed: "授权依据",
@@ -166,7 +170,7 @@ export const siteZh: SiteWithoutChapters = {
         summary:
           "手机与设备在同一网络或信号范围内直接点对点通信：台架上的 UART、近距离的 BLE GATT、局域网里的 Wi-Fi UDP 链路。完全不依赖互联网。",
         bullets: [
-          "UART 与 POSIX 是仓库内的参考实现；BLE GATT 与 Wi-Fi 局域网是需你自行集成的适配器契约。",
+          "UART、POSIX 与 BLE GATT Mobile Profile v0.2 桥接（ESP32-S3 NimBLE、nRF52840 Zephyr）是仓库内的参考实现；Wi-Fi 局域网仍是需你自行集成的适配器契约。",
           "手机与板子之间建立点对点会话；外网断了，本地控制照常。",
         ],
         tag: "断外网照常控制",
@@ -654,7 +658,7 @@ export const siteZh: SiteWithoutChapters = {
         icon: "network",
         title: "设备直连，中继可选",
         description:
-          "只要链路的适配器能承载整帧，两台设备就能直接运行 Noise：参考 UART，或由你自行集成的 BLE GATT / CAN-FD / Wi-Fi 适配器。自托管中继是可选的，永远不是必经跳点。",
+          "只要链路的适配器能承载整帧，两台设备就能直接运行 Noise：参考 UART 或 BLE GATT Mobile Profile 桥接，或由你自行集成的 CAN-FD / Wi-Fi 适配器。自托管中继是可选的，永远不是必经跳点。",
         metric: "0",
         metricLabel: "必需中继",
         tag: "拓扑",
@@ -751,7 +755,7 @@ export const siteZh: SiteWithoutChapters = {
         id: "d2d",
         label: "设备到设备会话",
         values: {
-          popopx: { kind: "yes", text: "参考 UART · BLE/Wi-Fi/CAN 适配器" },
+          popopx: { kind: "yes", text: "UART + BLE GATT 参考桥接 · Wi-Fi/CAN 适配器" },
           "esp-mqtt": { kind: "no", text: "经 Broker 中转" },
           aws: { kind: "no", text: "经云端中转" },
           tb: { kind: "no", text: "经服务器中转" },
@@ -1077,7 +1081,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         "存储通过 crl_a / crl_b 双槽加 crl_commit 标记提交：先擦除非活动槽、写入新列表，再写标记。槽或标记撕裂即 POPOPX_ERR_CORRUPT。",
         "纪元必须严格递增；过期列表或纪元回滚会被拒绝，而不是静默复用。",
         "serial 0 表示吊销该 issuer 签发的全部序号。",
-        "SDK 不附带 HTTP、BLE 或二维码分发通道。请自行选择一种，并在本地执行 crl_max_age_s / fail_closed。",
+        "除 Mobile Profile 的 CRL 特征外，SDK 不内置自动分发通道。请自行选择二维码、HTTP、USB 或伴随应用，并在本地执行 crl_max_age_s / fail_closed。",
       ],
       layout: [
         { field: "magic + 版本 + 标志", bytes: "4", note: "“PR”，版本 1" },
@@ -1526,9 +1530,9 @@ I (356) PECS: [PECS] message on lamp: on`,
         },
         {
           title: "第二个物理节点",
-          file: "link_uart.c · BLE 适配器",
+          file: "link_uart.c · app_ble_mobile.c",
           description:
-            "在两块板之间通过参考 UART 链路或 BLE GATT 适配器完成 0xB8 配对与凭据交换。",
+            "在两块板之间通过参考 UART 链路或 BLE GATT Mobile Profile 桥接完成 0xB8 配对与凭据交换。",
         },
         {
           title: "CRL 分发",
@@ -1640,11 +1644,17 @@ I (356) PECS: [PECS] message on lamp: on`,
       title: "逐步看清密码学配对闭环。",
       lead: "分屏演练完整生产流程：MCU 生成 0xB8 自签名配对邀约，手机钱包勾选应用权限，用 Ed25519 对规范化的 POPOPX_AUTHORIZATION 签名，设备离线完成验签。密码学是真实的；围绕它的手机、链路与 MCU 外壳为模拟，并在下方明确标注。",
       steps: [
-        { id: "offer", label: "硬件出码", note: "真实 121 字节 0xB8 邀约" },
-        { id: "scan", label: "手机扫码选权", note: "权限位 + 有效期" },
-        { id: "sign", label: "本地私钥签名", note: "RFC 8785 排序 JSON" },
-        { id: "enforce", label: "离线验签与吊销", note: "指令 / 篡改 / CRL" },
+        { id: "offer", label: "硬件出码", note: "真实 121 字节 0xB8 邀约", tags: ["pecs-bytes", "hardware-required"] },
+        { id: "scan", label: "手机扫码选权", note: "权限位 + 有效期", tags: ["simulated-transport"] },
+        { id: "sign", label: "本地私钥签名", note: "RFC 8785 排序 JSON", tags: ["web-crypto"] },
+        { id: "enforce", label: "离线验签与吊销", note: "指令 / 篡改 / CRL", tags: ["web-crypto", "pecs-bytes", "hardware-required"] },
       ],
+      stepTags: {
+        "web-crypto": "真实 Web Crypto",
+        "pecs-bytes": "真实 PECS 字节",
+        "simulated-transport": "模拟传输",
+        "hardware-required": "需要硬件",
+      },
       mcuTitle: "MCU 硬件模拟器",
       chipLabel: "目标芯片",
       chips: [

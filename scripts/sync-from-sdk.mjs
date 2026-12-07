@@ -28,6 +28,7 @@ const STATUS_SCHEMA = "popopx-ecosystem-status/1";
 const REQUIRED_BOARDS = ["esp32s3", "stm32f407", "stm32h563", "nrf52840", "rp2040"];
 const TIERS = ["minimal", "recommended", "full"];
 const STATUSES = ["reference", "contract", "custom"];
+const MOBILE_VERIFICATION_LEVELS = ["compile_and_simulated"];
 const REQUIRED_WIRE_INTS = [
   "wire_version",
   "frame_header_len",
@@ -223,6 +224,29 @@ function validate(manifest) {
     assert(transports.some((entry) => entry?.status !== "reference"), "transports need at least one non-reference entry", errors);
   }
 
+  const mobile = manifest.mobile_profile;
+  assert(isObject(mobile), "mobile_profile must be an object", errors);
+  if (isObject(mobile)) {
+    const isUuid = (value) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value ?? "");
+    assert(/^v\d+\.\d+$/.test(mobile.profile_version ?? ""), "mobile_profile.profile_version must look like vN.N", errors);
+    assert(isUuid(mobile.service_uuid), "mobile_profile.service_uuid must be a lowercase UUID", errors);
+    assert(isObject(mobile.characteristics), "mobile_profile.characteristics must be an object", errors);
+    if (isObject(mobile.characteristics)) {
+      for (const key of ["rx", "tx", "offer", "auth", "crl"]) {
+        assert(isUuid(mobile.characteristics[key]), `mobile_profile.characteristics.${key} must be a lowercase UUID`, errors);
+      }
+    }
+    assert(mobile.phone_role === "initiator", "mobile_profile.phone_role must be initiator", errors);
+    assert(mobile.device_role === "responder", "mobile_profile.device_role must be responder", errors);
+    assert(isPosInt(mobile.max_frame_bytes), "mobile_profile.max_frame_bytes must be a positive integer", errors);
+    assert(isPosInt(mobile.credential_max_bytes), "mobile_profile.credential_max_bytes must be a positive integer", errors);
+    assert(
+      MOBILE_VERIFICATION_LEVELS.includes(mobile.verification_level),
+      `mobile_profile.verification_level must be one of ${MOBILE_VERIFICATION_LEVELS.join(", ")}`,
+      errors,
+    );
+  }
+
   const release = manifest.release;
   assert(isObject(release), "release must be an object", errors);
   if (isObject(release)) {
@@ -345,6 +369,22 @@ function normalize(manifest) {
         note: { en: entry.note.en, zh: entry.note.zh },
         evidence: [...entry.evidence],
       })),
+    },
+    mobile_profile: {
+      profile_version: manifest.mobile_profile.profile_version,
+      service_uuid: manifest.mobile_profile.service_uuid,
+      characteristics: {
+        rx: manifest.mobile_profile.characteristics.rx,
+        tx: manifest.mobile_profile.characteristics.tx,
+        offer: manifest.mobile_profile.characteristics.offer,
+        auth: manifest.mobile_profile.characteristics.auth,
+        crl: manifest.mobile_profile.characteristics.crl,
+      },
+      phone_role: manifest.mobile_profile.phone_role,
+      device_role: manifest.mobile_profile.device_role,
+      max_frame_bytes: manifest.mobile_profile.max_frame_bytes,
+      credential_max_bytes: manifest.mobile_profile.credential_max_bytes,
+      verification_level: manifest.mobile_profile.verification_level,
     },
     release: {
       from: manifest.release.from,
