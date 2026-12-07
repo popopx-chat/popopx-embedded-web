@@ -11,6 +11,7 @@ import {
 } from "../content/code";
 import { CodeBlock } from "./Code";
 import { Download, Reset } from "./Icons";
+import { SDK_MANIFEST } from "../content/generated/sdk-manifest";
 
 function Knob({
   label,
@@ -164,7 +165,7 @@ export function Configurator() {
               <Slider
                 value={cfg.frameSize}
                 min={128}
-                max={1024}
+                max={SDK_MANIFEST.protocol.frame_max_bytes}
                 step={128}
                 onValueChange={(value) => set("frameSize", value)}
                 aria-label={c.frameSize.label}
@@ -258,12 +259,12 @@ export function Configurator() {
             <Stat
               label={c.payloadLabel}
               value={`${budget.maxPayload} B`}
-              sub="frame − 34"
+              sub={`frame − ${SDK_MANIFEST.protocol.frame_header_bytes}`}
             />
             <Stat
               label={c.encryptedLabel}
               value={`${budget.maxEncrypted} B`}
-              sub="frame − 34 − 8 − 16"
+              sub={`frame − ${SDK_MANIFEST.protocol.frame_header_bytes} − ${SDK_MANIFEST.protocol.session_seq_len} − ${SDK_MANIFEST.protocol.aead_tag_len}`}
             />
           </div>
 

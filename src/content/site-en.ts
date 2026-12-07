@@ -275,9 +275,9 @@ export const siteEn: SiteWithoutChapters = {
         points: [
           "ESP32-S3 → STM32 D2D with no gateway in the data path",
           "CRL is signed, epoch-checked and stored in A/B slots locally",
-          `STM32H563 example image ≤ ${formatKiB(boards["stm32-h563"].recommended.flash)} KiB flash / ${formatKiB(boards["stm32-h563"].recommended.ram)} KiB RAM`,
+          `STM32H563 example image ≤ ${formatKiB(boards.stm32h563.recommended.flash)} KiB flash / ${formatKiB(boards.stm32h563.recommended.ram)} KiB RAM`,
         ],
-        metric: `≤ ${formatKiB(boards["stm32-h563"].recommended.flash)} KiB`,
+        metric: `≤ ${formatKiB(boards.stm32h563.recommended.flash)} KiB`,
         metricLabel: "STM32H563 image flash ceiling (CMSIS, CI)",
       },
       {
@@ -287,10 +287,10 @@ export const siteEn: SiteWithoutChapters = {
         body: "RP2040 and nRF52840 boards pair from a phone QR code, then publish sensor readings under 32-byte topics. Bench builds use the RAM credential store; production swaps in flash or a secure element.",
         points: [
           `RP2040 example image ≤ ${formatKiB(boards.rp2040.recommended.flash)} KiB flash / ${formatKiB(boards.rp2040.recommended.ram)} KiB RAM`,
-          `nRF52840 (Zephyr) example image ≤ ${formatKiB(boards["zephyr-nrf52840"].recommended.flash)} KiB flash / ${formatKiB(boards["zephyr-nrf52840"].recommended.ram)} KiB RAM`,
+          `nRF52840 (Zephyr) example image ≤ ${formatKiB(boards.nrf52840.recommended.flash)} KiB flash / ${formatKiB(boards.nrf52840.recommended.ram)} KiB RAM`,
           "The same popopx_pair flow on both boards",
         ],
-        metric: `≤ ${formatKiB(boards["zephyr-nrf52840"].recommended.flash)} KiB`,
+        metric: `≤ ${formatKiB(boards.nrf52840.recommended.flash)} KiB`,
         metricLabel: "nRF52840 image flash ceiling (Zephyr, CI)",
       },
     ],
@@ -1036,7 +1036,7 @@ export const siteEn: SiteWithoutChapters = {
         "The website itself is AGPL-3.0-only; the SDK and the site have different licenses.",
       ],
       cta: "Read the MIT license",
-      href: "https://github.com/popopx-chat/popopx-embedded/blob/main/LICENSE",
+      href: SDK.sdk.license_url,
     },
     storage: {
       title: "Hardware storage without a false promise",

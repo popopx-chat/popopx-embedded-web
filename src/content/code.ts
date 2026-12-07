@@ -8,6 +8,7 @@ import type {
 import { SDK_MANIFEST } from "./generated/sdk-manifest";
 
 const PECS_VERSION = SDK_MANIFEST.sdk.version;
+const P = SDK_MANIFEST.protocol;
 
 export interface CodeFile {
   name: string;
@@ -792,11 +793,11 @@ export interface ConfigState {
 }
 
 export const defaultConfig: ConfigState = {
-  frameSize: 1024,
-  rxQueue: 8192,
-  routes: 16,
-  links: 4,
-  ttl: 16,
+  frameSize: P.frame_max_bytes,
+  rxQueue: P.rx_queue_bytes,
+  routes: P.max_routes,
+  links: P.max_links,
+  ttl: P.max_ttl,
   handshake: 256,
 };
 
@@ -809,18 +810,18 @@ const FIXED = {
   linkBytes: 8,
   session: 520,
   credential: 200,
-  crl: 760,
+  crl: P.crl_struct_bytes,
   identity: 64,
   peerSlot: 968,
   pairing: 344,
   subscription: 34,
-  ownCredential: 193,
+  ownCredential: P.credential_max_bytes,
   apiScalars: 152,
 };
 
 export function estimateBudget(cfg: ConfigState) {
-  const maxPayload = cfg.frameSize - 34;
-  const maxEncrypted = Math.max(0, maxPayload - 8 - 16);
+  const maxPayload = cfg.frameSize - P.frame_header_bytes;
+  const maxEncrypted = Math.max(0, maxPayload - P.session_seq_len - P.aead_tag_len);
   const scratch = cfg.frameSize * 2;
   const router = FIXED.routerBase + cfg.routes * FIXED.routeBytes + cfg.links * FIXED.linkBytes;
   const ram =
@@ -864,12 +865,12 @@ export function buildConfigHeader(cfg: ConfigState): string {
 #define PECS_MAX_LINKS ${cfg.links}
 #define PECS_MAX_TTL ${cfg.ttl}
 #define PECS_NOISE_MAX_HS_PAYLOAD ${cfg.handshake}
-#define PECS_MAX_PEERS 4
-#define PECS_TOPIC_MAX 32
-#define PECS_CRL_MAX_ENTRIES 16
+#define PECS_MAX_PEERS ${P.max_peers}
+#define PECS_TOPIC_MAX ${P.topic_max_len}
+#define PECS_CRL_MAX_ENTRIES ${P.crl_max_entries}
 
 /* Derived by the header, do not override: */
-/* PECS_MAX_PAYLOAD           ${cfg.frameSize - 34} */
-/* PECS_MAX_ENCRYPTED_PAYLOAD ${cfg.frameSize - 58} */
+/* PECS_MAX_PAYLOAD           ${cfg.frameSize - P.frame_header_bytes} */
+/* PECS_MAX_ENCRYPTED_PAYLOAD ${cfg.frameSize - P.frame_header_bytes - P.session_seq_len - P.aead_tag_len} */
 `;
 }

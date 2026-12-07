@@ -16,12 +16,12 @@ const TRANSPORT_TONES: Record<TransportStatus, { color: string; borderColor: str
     borderColor: "rgba(126,240,189,0.35)",
     background: "rgba(126,240,189,0.08)",
   },
-  adapter_contract: {
+  contract: {
     color: "#f5c97a",
     borderColor: "rgba(245,201,122,0.35)",
     background: "rgba(245,201,122,0.08)",
   },
-  planned: {
+  custom: {
     color: "rgba(255,255,255,0.55)",
     borderColor: "rgba(255,255,255,0.16)",
     background: "rgba(255,255,255,0.04)",

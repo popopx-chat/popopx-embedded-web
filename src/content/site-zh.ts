@@ -275,9 +275,9 @@ export const siteZh: SiteWithoutChapters = {
         points: [
           "ESP32-S3 → STM32 直连，数据路径中没有网关",
           "CRL 经签名、纪元校验并以 A/B 双槽本地持久化",
-          `STM32H563 示例镜像 ≤ ${formatKiB(boards["stm32-h563"].recommended.flash)} KiB Flash / ${formatKiB(boards["stm32-h563"].recommended.ram)} KiB RAM`,
+          `STM32H563 示例镜像 ≤ ${formatKiB(boards.stm32h563.recommended.flash)} KiB Flash / ${formatKiB(boards.stm32h563.recommended.ram)} KiB RAM`,
         ],
-        metric: `≤ ${formatKiB(boards["stm32-h563"].recommended.flash)} KiB`,
+        metric: `≤ ${formatKiB(boards.stm32h563.recommended.flash)} KiB`,
         metricLabel: "STM32H563 镜像 Flash 上限（CMSIS，CI）",
       },
       {
@@ -287,10 +287,10 @@ export const siteZh: SiteWithoutChapters = {
         body: "RP2040 与 nRF52840 板子用手机扫码完成配对，然后在 32 字节以内的主题下发布传感器读数。台架构建使用 RAM 凭据存储；量产时换成 Flash 或安全元件。",
         points: [
           `RP2040 示例镜像 ≤ ${formatKiB(boards.rp2040.recommended.flash)} KiB Flash / ${formatKiB(boards.rp2040.recommended.ram)} KiB RAM`,
-          `nRF52840（Zephyr）示例镜像 ≤ ${formatKiB(boards["zephyr-nrf52840"].recommended.flash)} KiB Flash / ${formatKiB(boards["zephyr-nrf52840"].recommended.ram)} KiB RAM`,
+          `nRF52840（Zephyr）示例镜像 ≤ ${formatKiB(boards.nrf52840.recommended.flash)} KiB Flash / ${formatKiB(boards.nrf52840.recommended.ram)} KiB RAM`,
           "两块板共用同一套 popopx_pair 流程",
         ],
-        metric: `≤ ${formatKiB(boards["zephyr-nrf52840"].recommended.flash)} KiB`,
+        metric: `≤ ${formatKiB(boards.nrf52840.recommended.flash)} KiB`,
         metricLabel: "nRF52840 镜像 Flash 上限（Zephyr，CI）",
       },
     ],
@@ -1034,7 +1034,7 @@ export const siteZh: SiteWithoutChapters = {
         "网站自身采用 AGPL-3.0-only；SDK 与网站的许可证不同。",
       ],
       cta: "阅读 MIT 许可证",
-      href: "https://github.com/popopx-chat/popopx-embedded/blob/main/LICENSE",
+      href: SDK.sdk.license_url,
     },
     storage: {
       title: "硬件存储，不做过度的承诺",

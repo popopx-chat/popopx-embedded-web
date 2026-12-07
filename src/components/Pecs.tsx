@@ -62,13 +62,14 @@ function TierCard({ tier, index }: { tier: TierCopy; index: number }) {
   );
 }
 
+const P = SDK_MANIFEST.protocol;
 const WIRE_ROWS = [
-  { label: "D2D header", value: 34, note: "fixed", tint: "linear-gradient(90deg,#5856d6,#7d7aff)" },
-  { label: "Noise m1 / m2 / m3", value: 80, note: "32 / 80 / 48 B", tint: "linear-gradient(90deg,#5856d6,#7d7aff)" },
-  { label: "Identity bind", value: 97, note: "0xB7 + Ed25519", tint: "linear-gradient(90deg,#5856d6,#7d7aff)" },
-  { label: "PC credential", value: 193, note: "161–193 B", tint: "linear-gradient(90deg,#7d7aff,#b6b3ff)" },
-  { label: "PR CRL · 16 entries", value: 760, note: "struct in RAM", tint: "linear-gradient(90deg,#7d7aff,#b6b3ff)" },
-  { label: "Max frame", value: 1024, note: "default cap", tint: "linear-gradient(90deg,#45e0a0,#7ef0bd)" },
+  { label: "D2D header", value: P.frame_header_bytes, note: "fixed", tint: "linear-gradient(90deg,#5856d6,#7d7aff)" },
+  { label: "Noise m1 / m2 / m3", value: P.handshake_m2_bytes, note: `${P.handshake_m1_bytes} / ${P.handshake_m2_bytes} / ${P.handshake_m3_bytes} B`, tint: "linear-gradient(90deg,#5856d6,#7d7aff)" },
+  { label: "Identity bind", value: P.bind_bytes, note: "0xB7 + Ed25519", tint: "linear-gradient(90deg,#5856d6,#7d7aff)" },
+  { label: "PC credential", value: P.credential_max_bytes, note: `${P.credential_min_bytes}–${P.credential_max_bytes} B`, tint: "linear-gradient(90deg,#7d7aff,#b6b3ff)" },
+  { label: `PR CRL · ${P.crl_max_entries} entries`, value: P.crl_struct_bytes, note: "struct in RAM", tint: "linear-gradient(90deg,#7d7aff,#b6b3ff)" },
+  { label: "Max frame", value: P.frame_max_bytes, note: "default cap", tint: "linear-gradient(90deg,#45e0a0,#7ef0bd)" },
 ];
 
 function WireRow({ label, value, note, tint }: { label: string; value: number; note: string; tint: string }) {
@@ -83,7 +84,7 @@ function WireRow({ label, value, note, tint }: { label: string; value: number; n
       <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/[0.055]">
         <div
           className="h-full rounded-full"
-          style={{ width: `${Math.max(1.5, (value / 1024) * 100)}%`, background: tint }}
+          style={{ width: `${Math.max(1.5, (value / P.frame_max_bytes) * 100)}%`, background: tint }}
         />
       </div>
     </div>
