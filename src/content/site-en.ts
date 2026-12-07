@@ -1,14 +1,17 @@
 import type { DocsCopy, SiteContent } from "./types";
+import { SDK_MANIFEST as SDK, formatKiB } from "./generated/sdk-manifest";
 
 type SiteWithoutChapters = Omit<SiteContent, "docs"> & {
   docs: Omit<DocsCopy, "chapters">;
 };
 
+const V = SDK.sdk.version;
+const boards = SDK.budgets.boards;
+
 export const siteEn: SiteWithoutChapters = {
   meta: {
-    title: "POPOPX Embedded — PECS v1.2 identity & direct D2D networking SDK",
-    description:
-      "MIT-licensed C11 SDK that turns ESP32, STM32, nRF52 and RP2040 boards into independent nodes of the POPOPX encrypted network: chat with devices, control them remotely, receive encrypted alerts and link devices directly — no cloud backend required.",
+    title: `POPOPX Embedded — PECS v${V} identity and direct D2D networking SDK`,
+    description: `MIT-licensed C11 SDK that turns ESP32-S3, STM32, nRF52840, RP2040 and POSIX boards into independent nodes of the POPOPX encrypted network: local-first device identity, Noise sessions, owner-signed authorization and direct device-to-device links — no cloud backend required.`,
   },
   nav: {
     brand: "POPOPX",
@@ -70,20 +73,20 @@ export const siteEn: SiteWithoutChapters = {
     language: "Language",
     languageOptions: { en: "EN", zh: "中文" },
     skipToContent: "Skip to content",
-    versionBadge: "PECS v1.2",
-    versionNote: "latest",
+    versionBadge: `PECS v${V}`,
+    versionNote: "security closure",
   },
   hero: {
-    badge: "PECS v1.2 · MIT licensed · Free forever",
+    badge: `PECS v${V} · MIT licensed · Free forever`,
     titleLine1: "Make every device",
     titleLine2: "an independent node in the",
     titleAccent: "POPOPX encrypted network.",
     tagline:
-      "No cloud backend to build. From POPOPX Chat on your phone or computer: send end-to-end encrypted messages, control devices remotely, receive live alerts — and let devices talk to each other directly.",
+      "No cloud backend to build. From POPOPX Chat on your phone or computer: send end-to-end encrypted messages, receive live alerts, and let devices talk to each other directly — locally, or through a relay you host yourself.",
     description:
-      "Flash one C11 SDK onto an ESP32, STM32, nRF52, RP2040 or Linux device. The board gets its own Ed25519 identity, pairs with your phone by QR once, then exchanges encrypted messages with POPOPX Chat or other boards over BLE, UART, CAN or IP — no cloud account, no monthly fee.",
+      "Flash one C11 SDK onto an ESP32-S3, STM32, nRF52840, RP2040 or Linux device. The board gets its own Ed25519 identity, pairs with your phone by QR once, then exchanges encrypted messages with POPOPX Chat or other boards — over the reference UART link or a BLE/Wi-Fi adapter you integrate. No cloud account, no monthly fee.",
     primaryCta: "15-minute quickstart",
-    secondaryCta: "2-minute pairing demo",
+    secondaryCta: "2-minute pairing walkthrough",
     tertiaryCta: "Star on GitHub",
     trustLine:
       "Reference builds: ESP32-S3 (ESP-IDF) · STM32F407 / H563 (CMSIS) · nRF52840 (Zephyr) · RP2040 (Pico SDK) · POSIX. In-tree PALs: FreeRTOS · Zephyr · bare-metal.",
@@ -94,23 +97,23 @@ export const siteEn: SiteWithoutChapters = {
         sub: "Keys, grants and CRLs stay on device.",
       },
       {
-        value: "4",
-        label: "OS targets",
-        sub: "FreeRTOS · Zephyr · bare-metal · POSIX.",
+        value: "5",
+        label: "CI-built board targets",
+        sub: "ESP32-S3, STM32 F407/H563, nRF52840, RP2040, POSIX.",
       },
       {
-        value: "10+",
-        label: "chip families",
-        sub: "ESP32, STM32, nRF52, RP2040 and more.",
+        value: "3",
+        label: "transport layers",
+        sub: "Local direct · device-to-device · optional self-hosted relay.",
       },
       {
-        value: "∞",
-        label: "devices per network",
-        sub: "No per-seat or per-device fee.",
+        value: "PECS_*",
+        label: "fleet scale by macro",
+        sub: "No per-device fee; peers, routes and links are compile-time caps.",
       },
     ],
     passport: {
-      label: "NODE PASSPORT · PECS v1.2",
+      label: `NODE PASSPORT · PECS v${V}`,
       chip: "Ed25519",
       serialCaption: "DEVICE ID",
       serial: "POPX-7F2C-9A31-B4E8-D05C",
@@ -120,7 +123,7 @@ export const siteEn: SiteWithoutChapters = {
         { k: "Role", v: "Temperature sensor" },
         { k: "Public key", v: "ed25519:9tK…Qe4" },
         { k: "Session", v: "Noise_XX_25519_ChaChaPoly_SHA256" },
-        { k: "Transport", v: "BLE 5 · UART" },
+        { k: "Transport", v: "UART · BLE GATT adapter" },
       ],
       footer: "Signed on-device · verified by the peer",
       governed: "GOVERNED BY",
@@ -130,72 +133,79 @@ export const siteEn: SiteWithoutChapters = {
   },
   how: {
     eyebrow: "HOW HARDWARE COMMUNICATES",
-    title: "Three ways your hardware talks over POPOPX",
-    lead: "Pair the board once, then reach it however you like: on the local network, across the internet through the POPOPX encrypted message network, or device-to-device with no phone and no server in the middle.",
+    title: "Three transport layers, one SDK",
+    lead: "Local direct (near-field and LAN), device-to-device, and an optional self-hosted relay. Each layer states exactly what carries the bytes — and the SDK never pretends to traverse NAT or to run a global broker.",
     diagramLabel:
-      "Animated diagram of the three message paths: direct LAN and BLE, relayed across the POPOPX encrypted network, and direct device-to-device",
+      "Animated diagram of the three transport layers: local direct UART/BLE/Wi-Fi LAN, direct device-to-device, and an optional self-hosted relay that forwards ciphertext",
     diagram: {
-      caption: "THREE MESSAGE PATHS · ONE SDK",
+      caption: "THREE TRANSPORT LAYERS · ONE SDK",
       chat: "POPOPX Chat",
       chatSub: "iPhone · Android · Mac · Desktop",
       device: "Your device",
-      deviceSub: "ESP32 · STM32 · nRF52 · RP2040",
-      relay: "POPOPX relay",
-      relaySub: "forwards ciphertext only",
+      deviceSub: "ESP32-S3 · STM32 · nRF52840 · RP2040",
+      relay: "Self-hosted relay",
+      relaySub: "optional · forwards ciphertext",
       sensor: "ESP32 sensor",
       sensorSub: "thermostat · door · water",
       controller: "STM32 actuator",
       controllerSub: "relay · valve · motor",
-      directLabel: "Wi-Fi LAN · BLE · UART · CAN",
+      directLabel: "Local direct · near-field / LAN",
       directNote: "same network or in range — no internet required",
-      relayLabel: "end-to-end encrypted queue",
-      relayNote: "works from anywhere; the relay never sees plaintext",
-      d2dLabel: "D2D · direct",
-      d2dNote: "no phone relay · no cloud server",
+      d2dLabel: "Device-to-device",
+      d2dNote: "no phone, no relay in the path",
+      relayLabel: "Optional self-hosted relay",
+      relayNote: "forwards ciphertext only · no NAT traversal claim",
     },
     modes: [
       {
         id: "lan",
         index: "01",
-        code: "Wi-Fi LAN · BLE · UART · CAN",
-        title: "Near-field & LAN direct",
+        code: "UART · BLE GATT · Wi-Fi LAN",
+        title: "Local direct — near-field and LAN",
         summary:
-          "Phone and device on the same Wi-Fi network or within Bluetooth range talk straight to each other — no internet required.",
+          "Phone and device on the same network or within radio range talk straight to each other: UART on the bench, BLE GATT in range, a Wi-Fi UDP link on the LAN. No internet required.",
         bullets: [
-          "Point-to-point session between the phone and the board; if the site's uplink is down, control still works.",
-          "BLE for pairing and short range, UART or CAN on the bench, Wi-Fi LAN for the rest of the house.",
+          "UART and POSIX are reference implementations in the repo; BLE GATT and Wi-Fi LAN are adapter contracts you integrate.",
+          "Point-to-point session between the phone and the board; if the uplink is down, local control still works.",
         ],
         tag: "No internet needed",
       },
       {
-        id: "relay",
-        index: "02",
-        code: "POPOPX encrypted message network",
-        title: "Across the internet, like a chat message",
-        summary:
-          "Once the device is online, POPOPX Chat reaches it from anywhere — the way you message a friend, over an end-to-end encrypted queue.",
-        bullets: [
-          "Commands and sensor readings travel as encrypted PECS frames; relays only see ciphertext and routing metadata.",
-          "Works from another city or on cellular, even behind NAT — the device dials out, no port forwarding.",
-        ],
-        tag: "Zero-knowledge relay",
-      },
-      {
         id: "d2d",
-        index: "03",
+        index: "02",
         code: "D2D · direct device-to-device",
         title: "Devices talk to each other directly",
         summary:
-          "A sensor can command an actuator with no phone and no cloud in the loop: the ESP32 thermostat sends an encrypted instruction straight to the STM32 controller.",
+          "A sensor can command an actuator with no phone and no cloud in the loop: the ESP32 thermostat sends an encrypted instruction straight to the STM32 controller over any link whose adapter carries whole frames.",
         bullets: [
           "Autonomous local automation keeps running when the phone is away and the internet is down.",
-          "Multi-hop forwarding between boards; every relay forwards ciphertext it cannot read.",
+          "Multi-hop forwarding between boards; every forwarding node relays ciphertext it cannot read.",
         ],
         tag: "No phone, no server",
       },
+      {
+        id: "relay",
+        index: "03",
+        code: "Optional self-hosted relay · SMP",
+        title: "Optional self-hosted relay for remote reach",
+        summary:
+          "Need reach beyond the local link? Run your own relay — a POPOPX SMP node — that forwards sealed frames. It is optional, self-hosted and never a trust anchor. The SDK makes no NAT-traversal guarantee; plan your network accordingly.",
+        bullets: [
+          "Relays see the 34-byte header and ciphertext; they cannot read or forge payloads.",
+          "Missing or blocked remote reach degrades to local direct and D2D — never to a weaker security mode.",
+        ],
+        tag: "Self-hosted · optional",
+      },
     ],
+    transportEyebrow: "TRANSPORT STATUS",
+    transportTitle: "What ships as code, what is a contract.",
+    transportLead:
+      "Reference implementations are built in CI. Adapter contracts are documented — you write the radio or socket layer. The table draws that line explicitly.",
+    transportColumns: { transport: "Transport", status: "Status", note: "What actually ships" },
+    transportFootnote:
+      "A transport is one whole-frame send() hook; ingress returns through popopx_transport_receive(). The SDK never opens a socket or a radio itself, and no layer promises NAT traversal.",
     footnote:
-      "All three paths carry the same end-to-end encrypted PECS frames. The link only decides how bytes travel — never who is trusted.",
+      "All three layers carry the same end-to-end encrypted PECS frames. The link only decides how bytes travel — never who is trusted.",
   },
   usecases: {
     eyebrow: "WHAT YOU CAN BUILD",
@@ -242,19 +252,19 @@ export const siteEn: SiteWithoutChapters = {
   scenarios: {
     eyebrow: "REAL DEPLOYMENTS",
     title: "Three places this SDK is built for.",
-    lead: "Same protocol, three very different constraints. The size figures are the SDK CI budgets for the checked-in example firmware — measured, plus 3% headroom — not marketing numbers.",
+    lead: `Same protocol, three very different constraints. The size figures are the v${V} CI budgets for the checked-in example firmware — measured, plus 3% headroom — not marketing numbers.`,
     cards: [
       {
         id: "apartment",
         tag: "SMART APARTMENT",
         title: "Local control that survives an outage",
-        body: "ESP32-S3 thermostats, door and water sensors talk to POPOPX Chat over Wi-Fi LAN or BLE. When the uplink drops, schedules and direct control keep running; alerts queue and deliver when the phone returns.",
+        body: "ESP32-S3 thermostats, door and water sensors talk to POPOPX Chat over a Wi-Fi LAN adapter or BLE GATT. When the uplink drops, schedules and direct control keep running; alerts queue and deliver when the phone returns.",
         points: [
-          "Phone ↔ device over LAN or BLE, no broker in the path",
-          "ESP32-S3 example image ≤ 268 KiB flash / 72.4 KiB DIRAM",
+          "Phone ↔ device over the LAN or BLE adapter, no broker in the path",
+          `ESP32-S3 example image ≤ ${formatKiB(boards.esp32s3.recommended.flash)} KiB flash / ${formatKiB(boards.esp32s3.recommended.ram)} KiB DIRAM`,
           "Signed OTA over the same encrypted session",
         ],
-        metric: "≤ 268 KiB",
+        metric: `≤ ${formatKiB(boards.esp32s3.recommended.flash)} KiB`,
         metricLabel: "ESP32-S3 image flash ceiling (CI budget)",
       },
       {
@@ -263,12 +273,12 @@ export const siteEn: SiteWithoutChapters = {
         title: "No internet: CRL cache plus D2D on the line",
         body: "An STM32H5 controller and its sensors form a direct D2D cell. A gateway carries the signed CRL and the devices run fail_closed, so a stale or tampered list stops the cell instead of silently weakening it.",
         points: [
-          "ESP32 → STM32 D2D with no gateway in the data path",
-          "CRL is signed, epoch-checked and stored locally",
-          "STM32H5 example image ≤ 17.4 KiB flash / 2.1 KiB RAM",
+          "ESP32-S3 → STM32 D2D with no gateway in the data path",
+          "CRL is signed, epoch-checked and stored in A/B slots locally",
+          `STM32H563 example image ≤ ${formatKiB(boards["stm32-h563"].recommended.flash)} KiB flash / ${formatKiB(boards["stm32-h563"].recommended.ram)} KiB RAM`,
         ],
-        metric: "≤ 17.4 KiB",
-        metricLabel: "STM32H5 image flash ceiling (CMSIS, CI)",
+        metric: `≤ ${formatKiB(boards["stm32-h563"].recommended.flash)} KiB`,
+        metricLabel: "STM32H563 image flash ceiling (CMSIS, CI)",
       },
       {
         id: "lab",
@@ -276,27 +286,27 @@ export const siteEn: SiteWithoutChapters = {
         title: "QR pairing on a desk, no console required",
         body: "RP2040 and nRF52840 boards pair from a phone QR code, then publish sensor readings under 32-byte topics. Bench builds use the RAM credential store; production swaps in flash or a secure element.",
         points: [
-          "RP2040 example image ≤ 87.7 KiB flash / 27.2 KiB RAM",
-          "nRF52840 (Zephyr) example image ≤ 43.6 KiB flash / 38.7 KiB RAM",
+          `RP2040 example image ≤ ${formatKiB(boards.rp2040.recommended.flash)} KiB flash / ${formatKiB(boards.rp2040.recommended.ram)} KiB RAM`,
+          `nRF52840 (Zephyr) example image ≤ ${formatKiB(boards["zephyr-nrf52840"].recommended.flash)} KiB flash / ${formatKiB(boards["zephyr-nrf52840"].recommended.ram)} KiB RAM`,
           "The same popopx_pair flow on both boards",
         ],
-        metric: "≤ 43.6 KiB",
+        metric: `≤ ${formatKiB(boards["zephyr-nrf52840"].recommended.flash)} KiB`,
         metricLabel: "nRF52840 image flash ceiling (Zephyr, CI)",
       },
     ],
     footnote:
-      "Image sizes are the SDK CI size budgets (run 47672691089 measurement + 3% ceiling) for the complete checked-in examples, including the OS/runtime; they bound the example firmware, not a per-feature guarantee. Core + router static code measured 19,131 B + 8,504 B on Cortex-M4 -Os.",
+      `Image sizes are the SDK CI size-tier budgets (schema 2, run ${SDK.ci.budget_run} measurement + 3% ceiling, coverage floor ${SDK.ci.coverage_floor_pct}%) for the complete checked-in examples, including the OS/runtime; they bound the example firmware, not a per-feature guarantee. Core + router static code measured 19,131 B + 8,504 B on Cortex-M4 -Os (v1.0).`,
   },
   topology: {
     eyebrow: "THREE LAYERS, TWO PATHS",
     title: "The phone authorizes. Devices connect directly.",
-    lead: "The wallet is the root of authority. POPOPX Edge is an optional local relay, not a trust anchor. Any two devices whose credentials carry each other's keys can open a Noise session with no relay in the path.",
+    lead: "The wallet is the root of authority. POPOPX Edge is an optional, self-hosted relay — not a trust anchor and not required for D2D. Any two devices whose credentials carry each other's keys can open a Noise session with no relay in the path.",
     diagramLabel:
-      "Interactive topology: identity wallet, optional edge relay and four device classes, with direct and relayed flows",
+      "Interactive topology: identity wallet, optional self-hosted relay and four device classes, with direct and relayed flows",
     diagram: {
       walletSub: "Ed25519 · Secure Enclave",
       walletRoot: "ROOT OF AUTHORITY",
-      edgeSub: "optional · relay · app-level CRL cache",
+      edgeSub: "optional · self-hosted · app-level CRL cache",
       edgeSees: "sees 34-byte header + ciphertext",
       edgeNotAnchor: "not a trust anchor",
       edgeBadge: "OPTIONAL RELAY",
@@ -457,11 +467,11 @@ export const siteEn: SiteWithoutChapters = {
       },
       edge: {
         id: "edge",
-        label: "POPOPX Edge",
-        sublabel: "Optional local relay",
-        short: "Edge (optional)",
+        label: "Self-hosted relay",
+        sublabel: "Optional POPOPX Edge · SMP node",
+        short: "Relay (optional)",
         detail:
-          "A local relay that forwards PECS frames toward a known route. It is not a certificate authority and not a trust anchor. The router calls the next link immediately; store-and-forward and CRL caching for a down link are application policies. With a direct path available, it can be removed entirely.",
+          "A relay you host yourself that forwards PECS frames toward a known route. It is not a certificate authority and not a trust anchor, and it makes no NAT-traversal promise. The router calls the next link immediately; store-and-forward and CRL caching for a down link are application policies. With a direct path available, it can be removed entirely.",
         facts: [
           { k: "Role", v: "Optional relay" },
           { k: "Sees", v: "34-byte header + ciphertext" },
@@ -527,7 +537,7 @@ export const siteEn: SiteWithoutChapters = {
       },
     },
     footnote:
-      "The SDK ships four board examples (ESP32, STM32, nRF52840, RP2040), a pairing example and host tests. Every board uses the same public headers plus a PAL, a whole-frame link adapter and an application-owned storage/signer; all four firmware targets are built in CI.",
+      "The SDK ships four board examples (ESP32-S3, STM32, nRF52840, RP2040), a pairing example and host tests. Every board uses the same public headers plus a PAL, a whole-frame link adapter and an application-owned storage/signer; all four firmware targets and the POSIX build run in CI.",
   },
   value: {
     eyebrow: "WHY POPOPX",
@@ -535,7 +545,7 @@ export const siteEn: SiteWithoutChapters = {
     lead: "The usual IoT stack meters every device, stops when the WAN drops and keeps a copy of your users' data. POPOPX puts identity, authorization and messaging on the device and the phone that owns it.",
     oldLabel: "The cloud default",
     newLabel: "With POPOPX",
-    cta: "Run the 4-step pairing demo",
+    cta: "Open the interactive walkthrough",
     items: [
       {
         id: "billing",
@@ -581,7 +591,7 @@ export const siteEn: SiteWithoutChapters = {
         problem:
           "A shortage or cost-down forces a new MCU, and the secure identity, credential and networking code has to be rebuilt.",
         solution:
-          "One C11 API and one credential format across ESP32, STM32, Nordic, RP2040 and Embedded Linux. NXP and RISC-V targets reuse the same PAL contract instead of a new security stack.",
+          "One C11 API and one credential format across ESP32-S3, STM32 F407/H563, nRF52840, RP2040 and POSIX. New silicon reuses the same PAL contract instead of a new security stack; the CI-built targets are exactly those five.",
         metric: "1",
         metricLabel: "C API across targets",
       },
@@ -599,7 +609,7 @@ export const siteEn: SiteWithoutChapters = {
       },
     ],
     footnote:
-      "Scope: the SDK's local-first identity and messaging path. Optional POPOPX Edge/SMP relays can be self-hosted for remote reach. NXP and RISC-V targets reuse the PAL; the in-tree CI targets are ESP32-S3, STM32, nRF52840/Zephyr, RP2040 and POSIX.",
+      "Scope: the SDK's local-first identity and messaging path. Optional self-hosted POPOPX Edge/SMP relays can extend reach for users who run them; the SDK itself provides no NAT traversal and no global broker. The in-tree CI targets are ESP32-S3, STM32 F407/H563, nRF52840/Zephyr, RP2040 and POSIX.",
   },
   capabilities: {
     eyebrow: "BUILT FOR ZERO-CLOUD FLEETS",
@@ -643,9 +653,9 @@ export const siteEn: SiteWithoutChapters = {
         id: "topology",
         number: "04",
         icon: "network",
-        title: "Device-to-device, Edge optional",
+        title: "Device-to-device, relay optional",
         description:
-          "If a link carries whole frames — BLE GATT, UART, CAN-FD or IP — two devices can run Noise directly. POPOPX Edge is an optional local relay, not a mandatory hop.",
+          "Any link whose adapter carries whole frames can run Noise directly between two devices: the reference UART, or a BLE GATT / CAN-FD / Wi-Fi adapter you integrate. The self-hosted relay is optional and never a mandatory hop.",
         metric: "0",
         metricLabel: "relays required",
         tag: "Topology",
@@ -742,7 +752,7 @@ export const siteEn: SiteWithoutChapters = {
         id: "d2d",
         label: "Device-to-device sessions",
         values: {
-          popopx: { kind: "yes", text: "Wi-Fi · BLE · UART · CAN" },
+          popopx: { kind: "yes", text: "UART reference · BLE/Wi-Fi/CAN adapters" },
           "esp-mqtt": { kind: "no", text: "Broker-mediated" },
           aws: { kind: "no", text: "Cloud-mediated" },
           tb: { kind: "no", text: "Server-mediated" },
@@ -786,7 +796,7 @@ export const siteEn: SiteWithoutChapters = {
         id: "conformance",
         label: "Published wire contract",
         values: {
-          popopx: { kind: "yes", text: "PECS v1.2 · frozen sizes" },
+          popopx: { kind: "yes", text: `PECS v${V} · frozen sizes` },
           "esp-mqtt": { kind: "text", text: "MQTT 3.1.1 / 5.0" },
           aws: { kind: "text", text: "AWS protocol" },
           tb: { kind: "text", text: "Platform API" },
@@ -804,9 +814,9 @@ export const siteEn: SiteWithoutChapters = {
     moreLabel: "PECS defines the measurable part.",
   },
   pecs: {
-    eyebrow: "POPOPX EMBEDDED COMPATIBILITY STANDARD · v1.2",
+    eyebrow: `POPOPX EMBEDDED COMPATIBILITY STANDARD · v${V}`,
     title: "One wire contract. Two build shapes.",
-    lead: "PECS v1.2 keeps the frame, handshake, credential, CRL and pairing formats frozen in headers and adds deadline, rekey, multi-publisher OTA and route-advert control flows on top. “Compatible” means the same bytes on the wire — not a logo program.",
+    lead: `PECS v${V} keeps every v1.2 frame, handshake, credential, CRL and pairing format frozen and closes the adversarial-review items: pairing replay persistence, identity-provider ABI 2, CRL two-slot atomicity, an authorization chain gate and signed v2 route adverts. “Compatible” means the same bytes on the wire — not a logo program.`,
     tiersLabel: "WHAT YOU LINK",
     tiers: [
       {
@@ -822,7 +832,7 @@ export const siteEn: SiteWithoutChapters = {
           "Ed25519 identity + X25519 birational map",
           "Noise_XX_25519_ChaChaPoly_SHA256",
           "PC credential issue, verify and delegation",
-          "PR CRL decode, verify, store and load",
+          "PR CRL decode, verify, A/B store and load",
           "34-byte D2D header with AAD-bound TTL",
           "64-frame sliding replay window",
           "Overridable PECS_* tunables",
@@ -833,7 +843,7 @@ export const siteEn: SiteWithoutChapters = {
         name: "Router",
         tagline: "Core plus forwarding and link fan-out.",
         description:
-          "Adds route selection, TTL handling and whole-frame link callbacks. This is what an Edge or a multi-link device links; a leaf sensor may need only the core.",
+          "Adds route selection, TTL handling and whole-frame link callbacks. This is what a self-hosted relay or a multi-link device links; a leaf sensor may need only the core.",
         flash: "≈ 28 KiB*",
         ram: "8,504 B incl. 8 KiB ring",
         badge: "Core + router",
@@ -844,10 +854,16 @@ export const siteEn: SiteWithoutChapters = {
           "TTL decrement and loop suppression",
           "RX ring buffer, default 8 KiB",
           "Broadcast destination 0xFFFF…FF",
-          "Suitable for an optional local Edge",
+          "Suitable for an optional self-hosted relay",
         ],
       },
     ],
+    releaseLabel: "SECURITY CLOSURE",
+    releaseTitle: `From v${SDK.sdk.previous_version} to v${V}`,
+    releaseLead:
+      "An adversarial review of v1.2.0 produced six closures. Every wire format is unchanged; only state, storage and verification got stricter.",
+    releaseUnchanged: "Wire format unchanged · v1.2 bytes still decode",
+    releaseHighlightsLabel: "What changed",
     budgetLabel: "WIRE ENVELOPE",
     envelopeTitle: "Default frame and handshake sizes",
     envelopeNote:
@@ -973,7 +989,7 @@ export const siteEn: SiteWithoutChapters = {
       },
     ],
     statusLabels: {
-      reference: "Reference build",
+      reference: "Reference implementation",
       planned: "Bring your own port",
     },
     certificationTitle: "How to integrate a new board",
@@ -1002,7 +1018,7 @@ export const siteEn: SiteWithoutChapters = {
       },
     ],
     footnote:
-      "PECS is a wire specification in headers, not a certification body. *Flash figures are the v1.0 Cortex-M4 -Os core (19,131 B) and core+router (≈ 28 KiB) measurements; v1.1 added credential, CRL, pairing and storage modules and v1.2 adds session deadlines, rekey, multi-publisher OTA and route adverts, so re-measure on your target.",
+      `PECS is a wire specification in headers, not a certification body. *Flash figures are the v1.0 Cortex-M4 -Os core (19,131 B) and core+router (≈ 28 KiB) measurements; credential, CRL, pairing and storage modules plus the v1.2 session/OTA/router additions come on top. v${V} example images are bounded by the CI size tiers (run ${SDK.ci.budget_run}); re-measure on your target.`,
     cta: "Open the PECS reference",
   },
   trust: {
@@ -1012,9 +1028,10 @@ export const siteEn: SiteWithoutChapters = {
     license: {
       title: "MIT, permanently",
       tag: "SDK LICENSE",
-      body: "The POPOPX Embedded SDK is licensed under the MIT License. You can ship it in closed firmware, modify it, and redistribute it without a per-device fee or a commercial gate.",
+      body: "The POPOPX Embedded SDK is licensed under the MIT License. You can ship it in closed firmware, modify it, and redistribute it without a per-device fee or a commercial gate. Fleet scale is a compile-time macro decision — PECS_MAX_PEERS, PECS_MAX_ROUTES and PECS_MAX_LINKS — not a vendor meter.",
       points: [
         "No open-core split: revocation, pairing and secure-storage adapters are in the MIT tree.",
+        "No artificial fleet limit: peers, routes and links are compile-time caps, not licenses.",
         "Commercial integration support is available separately; it does not change the license.",
         "The website itself is AGPL-3.0-only; the SDK and the site have different licenses.",
       ],
@@ -1055,7 +1072,8 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       tag: "REVOCATION",
       body: "A CRL is a signed list, not a server call. The SDK decodes, verifies, stores and loads it; how it travels to a device is deliberately left to the product.",
       points: [
-        "Epoch must strictly increase; a stale list is rejected rather than silently reused.",
+        "Storage commits through crl_a / crl_b plus the crl_commit marker: erase the inactive slot, write the new list, then the marker. A torn slot or marker is POPOPX_ERR_CORRUPT.",
+        "Epoch must strictly increase; a stale list or an epoch rollback is rejected rather than silently reused.",
         "Serial 0 revokes every serial issued by that issuer.",
         "The SDK ships no HTTP, BLE or QR distribution channel. Choose one and enforce crl_max_age_s / fail_closed locally.",
       ],
@@ -1066,7 +1084,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         { field: "entries", bytes: "40 × N", note: "subject(32) + serial u64 LE" },
         { field: "signature", bytes: "64", note: "over header + entries" },
       ],
-      note: "Default PECS_CRL_MAX_ENTRIES is 16, so the struct is 760 bytes (56-byte header + 640 bytes of entries + 64-byte signature).",
+      note: "Default PECS_CRL_MAX_ENTRIES is 16, so the struct is 760 bytes (56-byte header + 640 bytes of entries + 64-byte signature); persisted slots are CRC-protected and capped at 776 bytes each.",
     },
     benchmarks: {
       title: "Measured, with the gaps named",
@@ -1129,7 +1147,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ram: "520 B/session",
         },
       ],
-      note: "Host handshake = 3 Noise messages + both 97-byte binds. AEAD = seal + open of a 966-byte plaintext. The core code figures are v1.0 arm-none-eabi-gcc -Os, before the v1.1 credential/CRL/pairing/storage modules and the v1.2 deadline, rekey, OTA and router additions; the router with its default 8 KiB RX ring measured 8,504 B on Cortex-M4. Re-run the recipe in the benchmarks chapter after integrating.",
+      note: `Host handshake = 3 Noise messages + both 97-byte binds. AEAD = seal + open of a 966-byte plaintext. The core code figures are v1.0 arm-none-eabi-gcc -Os, before the v1.1 credential/CRL/pairing/storage modules and the v1.2/v1.2.1 deadline, rekey, OTA, router and security-closure additions; the router with its default 8 KiB RX ring measured 8,504 B on Cortex-M4. The current example budgets are in the docs benchmarks chapter (CI run ${SDK.ci.budget_run}). Re-run the recipe in that chapter after integrating.`,
     },
     footnote:
       "No benchmark number on this page is a target guarantee. The repository's tests and the benchmark recipe are the source of truth; rerun both with your compiler, optimization level and crypto backend.",
@@ -1137,7 +1155,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
   examples: {
     eyebrow: "HARDWARE, NOT SLIDES",
     title: "From sensor to gateway, in real SDK calls.",
-    lead: "Four CI-built firmware examples and one low-level D2D walkthrough, all using the v1.2 headers. The four board tabs reproduce checked-in files; the walkthrough is an illustrative excerpt.",
+    lead: `Four CI-built firmware examples and one low-level D2D walkthrough, all using the v${V} headers. The four board tabs reproduce checked-in files; the walkthrough is an illustrative excerpt.`,
     tabLabel: "Choose a build",
     fileLabel: "Files",
     items: {
@@ -1294,7 +1312,20 @@ static int board_identity_load(void *ctx, popopx_identity *id)
   quickstart: {
     eyebrow: "THREE PATHS · ONE SDK",
     title: "Pick your path to a paired device.",
-    lead: "Path A flashes a complete ESP32-S3 node. Path B drives the high-level API with seven calls. Path C ports the SDK to new silicon with a seven-step PAL checklist.",
+    lead: "Path A flashes a complete ESP32-S3 node. Path B drives the high-level API with seven calls. Path C ports the SDK to new silicon with a seven-step PAL checklist. Switch to Hardware integration when you are ready to leave the bench.",
+    modeLabel: "Mode",
+    modes: [
+      {
+        id: "bench",
+        label: "Bench demo",
+        hint: "Self-contained · no second board, no phone, no durable storage",
+      },
+      {
+        id: "production",
+        label: "Hardware integration",
+        hint: "Owner-issued credentials · two nodes · power-cycle proof",
+      },
+    ],
     pathLabel: "Choose your path",
     paths: [
       {
@@ -1303,6 +1334,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         title: "Flash a complete node in 8–12 minutes",
         summary:
           "One ESP-IDF application, two PECS contexts on one chip: identities from NVS, self-issued bootstrap credentials, a Noise session and a pub/sub round trip. Swap the loopback transport for UART or BLE when real hardware is on the desk.",
+        verified: "Verified: compiled in CI · single-chip self-test",
         timeLabel: "Typical time",
         time: "8–12 min",
         prereqLabel: "Prerequisites",
@@ -1343,6 +1375,7 @@ I (356) PECS: [PECS] message on lamp: on`,
         title: "Seven calls from reset to pub/sub",
         summary:
           "The exact call order in `include/popopx/popopx.h`: init → pair → connect → subscribe → publish → poll → deinit. Copy the file, fill in the owner key and your link adapter, and it runs on any target with a PAL.",
+        verified: "Verified: compiled in CI · seven-call host flow",
         timeLabel: "Typical time",
         time: "12–18 min",
         prereqLabel: "Prerequisites",
@@ -1384,6 +1417,7 @@ I (356) PECS: [PECS] message on lamp: on`,
         title: "Port to new silicon in 1–2 hours",
         summary:
           "Seven hooks and one whole-frame transport. No RTOS, heap or dynamic allocation is required; the same core sources run on 32-bit MCUs and POSIX.",
+        verified: "Guide: self-test runs on your board",
         timeLabel: "Typical time",
         time: "1–2 h",
         prereqLabel: "Prerequisites",
@@ -1480,6 +1514,81 @@ I (356) PECS: [PECS] message on lamp: on`,
       templateNote:
         "The build systems only need `include/` and the `core/` sources; keep board code under `ports/`.",
     },
+    production: {
+      title: "From bench demo to shipping hardware",
+      lead: "The bench paths prove the protocol and the API. Production adds six integration obligations — none of them optional.",
+      steps: [
+        {
+          title: "Owner-issued credentials",
+          file: "trust anchor + PC credential",
+          description:
+            "Replace self-issued bootstrap credentials with owner-signed ones and pin the owner key at provisioning time.",
+        },
+        {
+          title: "Durable storage",
+          file: "pair · pair_used · crl_a / crl_b / crl_commit",
+          description:
+            "Persist the credential, the pairing replay ring and the CRL A/B slots. Acknowledge only after the write is durable, and survive power loss.",
+        },
+        {
+          title: "Second physical node",
+          file: "link_uart.c · BLE adapter",
+          description:
+            "Complete the 0xB8 pairing and credential exchange between two boards over the reference UART link or a BLE GATT adapter.",
+        },
+        {
+          title: "CRL delivery",
+          file: "app-owned channel",
+          description:
+            "Choose QR, BLE, HTTP or USB; enforce crl_max_age_s and fail_closed on every verifier, and keep the epoch strictly increasing.",
+        },
+        {
+          title: "Concurrency contract",
+          file: "owner thread · SPSC ring",
+          description:
+            "Call the handle from one owner thread, feed the RX ring from the transport, and keep ISRs out of the API. DROP_OLDEST is single-threaded only.",
+        },
+        {
+          title: "Reboot and revocation drill",
+          file: "power cycle · serial 0",
+          description:
+            "Prove the session fails closed after reboot, a revoked serial is rejected offline, and a torn CRL slot is reported as POPOPX_ERR_CORRUPT.",
+        },
+      ],
+      note: "This is the same ladder the verified-result table uses. A bench demo is not a production integration.",
+    },
+    verification: {
+      title: "Verified-result ladder",
+      lead: "What each rung actually proves — and what it does not.",
+      columns: { rung: "Rung", proves: "What it proves", status: "Status" },
+      rows: [
+        {
+          rung: "Compiled in CI",
+          proves: "Core and examples build with the target toolchains on every push.",
+          status: "5 boards + POSIX · CI run",
+          tone: "verified",
+        },
+        {
+          rung: "Single-machine self-test",
+          proves: "Two PECS contexts on one chip complete Noise XX, both binds and a sealed round trip.",
+          status: "Bench demo · Path A",
+          tone: "bench",
+        },
+        {
+          rung: "Dual-node interop",
+          proves: "Two physical boards pair, authorize and exchange encrypted frames over a real link.",
+          status: "Your hardware · integration",
+          tone: "hardware",
+        },
+        {
+          rung: "Reboot recovery",
+          proves: "Credential, pairing replay ring and CRL slots survive power loss and stay fail-closed.",
+          status: "Your storage · integration",
+          tone: "hardware",
+        },
+      ],
+      note: "We do not claim the last two rungs on this site; they are integration steps you verify on your hardware.",
+    },
     pairing: {
       eyebrow: "PAIRING LOOP · DEVICE ↔ POPOPX CHAT",
       title: "One QR scan, then no cloud in the path.",
@@ -1534,13 +1643,13 @@ I (356) PECS: [PECS] message on lamp: on`,
         { name: "POPOPX Chat · iOS", status: "v1.2.0 — in App Store review", tone: "pending" },
         { name: "POPOPX Chat · Android", status: "v1.2 — ready", tone: "ready" },
         { name: "POPOPX Chat · macOS", status: "v1.2 — ready", tone: "ready" },
-        { name: "PECS protocol", status: "v1.2 — wire format stable", tone: "stable" },
+        { name: "PECS protocol", status: `v${V} — wire format stable`, tone: "stable" },
       ],
     },
     provisioning: {
-      badge: "PAIRING + SIGNED AUTHORIZATION · LIVE DEMO",
-      title: "Pair, authorize and revoke — without a cloud.",
-      lead: "A split-screen walkthrough of the production flow: the MCU issues a self-signed 0xB8 pairing offer, the phone wallet grants scoped permissions, signs a canonical POPOPX_AUTHORIZATION with Ed25519, and the device verifies offline. Every key and signature is generated in this tab.",
+      badge: "INTERACTIVE CRYPTOGRAPHIC WALKTHROUGH · LIVE DEMO",
+      title: "Watch the cryptographic pairing loop, step by step.",
+      lead: "A split-screen walkthrough of the production flow: the MCU issues a self-signed 0xB8 pairing offer, the phone wallet grants scoped permissions, signs a canonical POPOPX_AUTHORIZATION with Ed25519, and the device verifies offline. The cryptography is real; the phone, link and MCU shell around it are simulated and labeled below.",
       steps: [
         { id: "offer", label: "Hardware issues QR", note: "Real 121-byte 0xB8 offer" },
         { id: "scan", label: "Phone scans & selects", note: "Scopes + validity" },
@@ -1683,17 +1792,29 @@ I (356) PECS: [PECS] message on lamp: on`,
         signature: "Signature",
       },
       copy: "Copy",
-      note: "POPOPX_AUTHORIZATION is the wallet-side canonical JSON record used in this demo. On the PECS v1.2 wire the same owner key also signs the binary PC credential and the PR CRL. Ed25519 operations are real Web Crypto; the camera, BLE/UART link and OTA delivery are simulated.",
+      disclosureTitle: "What is real in this tab",
+      disclosedReal: [
+        "Ed25519 keys, signatures and verification via Web Crypto",
+        "The 121-byte 0xB8 offer, PC credential layout, capability bits and validity window",
+        "RFC 8785 canonical JSON for POPOPX_AUTHORIZATION, a signed PR CRL and strict epoch checks",
+        "Tamper, expiry and revocation rejections on the MCU side",
+      ],
+      disclosedSimulated: [
+        "The phone camera, the BLE/UART link and OTA delivery",
+        "MCU timing, storage durability and reboot behavior",
+        "The POPOPX Chat wallet UI; the owner key is generated in this browser tab",
+      ],
+      note: "POPOPX_AUTHORIZATION is the wallet-side canonical JSON record used in this walkthrough. On the PECS wire the same owner key also signs the binary PC credential and the PR CRL; the docs explain both artifact layers. Ed25519 operations are real Web Crypto; the camera, BLE/UART link, OTA delivery, MCU storage and reboot behavior are simulated.",
       unsupported:
         "This browser does not expose Ed25519 through Web Crypto. Try a current Chrome, Edge, Firefox or Safari.",
     },
     footnote:
-      "Paths A and C are self-contained bench setups: Path A keeps both PECS contexts on one chip, and Path C's self-test checks frozen sizes before any radio work. The pairing demo below uses real Web Crypto primitives but simulates the phone wallet.",
+      "Paths A and C are self-contained bench setups: Path A keeps both PECS contexts on one chip, and Path C's self-test checks frozen sizes before any radio work. The interactive walkthrough below uses real Web Crypto primitives and simulates the phone wallet, link and MCU shell.",
   },
   docs: {
     eyebrow: "DOCUMENTATION",
     title: "The whole design, with the knobs exposed.",
-    lead: "Architecture, the PECS v1.2 wire contract, the C API, porting guides, conformance tables and measured benchmarks. Bilingual and versioned with the SDK.",
+    lead: `Architecture, the PECS v${V} wire contract, the C API, porting guides, conformance tables and measured benchmarks. Bilingual and versioned with the SDK.`,
     sidebarLabel: "Chapters",
     groups: [
       { id: "start", label: "Getting Started" },
@@ -1726,7 +1847,7 @@ I (356) PECS: [PECS] message on lamp: on`,
     chapterLabel: "CHAPTER",
     tocEmpty: "This chapter has no sections.",
     mobileSelect: "Choose a chapter",
-    note: "Docs describe PECS v1.2 / SDK 1.2.0. Wire sizes are enforced by static_assert; example targets are built in CI.",
+    note: `Docs describe PECS v${V} / SDK ${V} (commit ${SDK.sdk.commit}). Wire sizes are enforced by static_assert; five board targets and POSIX are built in CI (size tiers: run ${SDK.ci.budget_run}, coverage floor ${SDK.ci.coverage_floor_pct}%).`,
   },
   footer: {
     tagline:

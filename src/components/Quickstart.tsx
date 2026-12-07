@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useSite } from "../i18n";
-import type { QuickstartPathId } from "../content/types";
+import type { QuickstartModeId, QuickstartPathId, VerificationTone } from "../content/types";
 import { quickstartPathFiles } from "../content/code";
 import { CodeBlock } from "./Code";
 import { PairingLoop } from "./PairingLoop";
@@ -8,9 +8,28 @@ import { ProvisioningDemo } from "./ProvisioningDemo";
 import { Check, Clock, FileCode, Info, Reset, Terminal } from "./Icons";
 import { Reveal, RichText, SectionHeading } from "./ui";
 
+const VERIFICATION_TONES: Record<VerificationTone, { color: string; borderColor: string; background: string }> = {
+  verified: {
+    color: "#7ef0bd",
+    borderColor: "rgba(126,240,189,0.35)",
+    background: "rgba(126,240,189,0.08)",
+  },
+  bench: {
+    color: "#b6b3ff",
+    borderColor: "rgba(125,122,255,0.4)",
+    background: "rgba(125,122,255,0.1)",
+  },
+  hardware: {
+    color: "#f5c97a",
+    borderColor: "rgba(245,201,122,0.35)",
+    background: "rgba(245,201,122,0.08)",
+  },
+};
+
 export function Quickstart() {
   const { t } = useSite();
   const q = t.quickstart;
+  const [mode, setMode] = useState<QuickstartModeId>("bench");
   const [pathId, setPathId] = useState<QuickstartPathId>("a");
   const [fileIndex, setFileIndex] = useState(0);
   const [checked, setChecked] = useState<string[]>([]);
@@ -40,6 +59,38 @@ export function Quickstart() {
           <SectionHeading eyebrow={q.eyebrow} title={q.title} lead={q.lead} />
         </Reveal>
 
+        <Reveal delay={40}>
+          <div className="mt-8 flex flex-wrap items-center gap-3">
+            <span className="mono-label">{q.modeLabel}</span>
+            <div role="tablist" aria-label={q.modeLabel} className="flex flex-wrap gap-2">
+              {q.modes.map((item) => {
+                const active = item.id === mode;
+                return (
+                  <button
+                    key={item.id}
+                    role="tab"
+                    type="button"
+                    onClick={() => setMode(item.id)}
+                    aria-selected={active}
+                    className={`focus-ring flex flex-col items-start rounded-2xl border px-4 py-2.5 text-left transition ${
+                      active
+                        ? "border-brand-400/45 bg-brand-500/[0.1] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                        : "border-white/[0.07] bg-white/[0.018] hover:border-white/[0.16] hover:bg-white/[0.035]"
+                    }`}
+                  >
+                    <span className={`text-[12.5px] font-semibold ${active ? "text-white/92" : "text-white/60"}`}>
+                      {item.label}
+                    </span>
+                    <span className="mt-0.5 text-[10px] leading-relaxed text-white/35">{item.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </Reveal>
+
+        {mode === "bench" ? (
+          <>
         <Reveal delay={50}>
           <div className="mt-10">
             <div className="mb-3 flex items-center gap-3">
@@ -82,6 +133,10 @@ export function Quickstart() {
                         {item.time}
                       </span>
                     </span>
+                    <span className="mt-1 flex items-center gap-1 font-mono text-[9px] text-white/30">
+                      <Check size={9} className="shrink-0 text-signal-400/70" />
+                      {item.verified}
+                    </span>
                   </button>
                 );
               })}
@@ -103,6 +158,10 @@ export function Quickstart() {
                     {path.timeLabel}
                   </span>
                   <span className="font-mono text-[11px] text-white/75">{path.time}</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-signal-500/25 bg-signal-500/[0.07] px-2.5 py-1 font-mono text-[9px] text-signal-300/85">
+                  <Check size={10} />
+                  {path.verified}
                 </span>
                 <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-white/25">
                   {path.tab}
@@ -296,6 +355,77 @@ export function Quickstart() {
             </div>
           </Reveal>
         ) : null}
+          </>
+        ) : (
+          <Reveal delay={50}>
+            <div className="mt-6 overflow-hidden rounded-3xl border border-white/[0.07] bg-white/[0.018]">
+              <div className="border-b border-white/[0.07] px-5 py-4 sm:px-6">
+                <h3 className="text-[16px] font-semibold tracking-tight text-white/92">
+                  {q.production.title}
+                </h3>
+                <p className="mt-1 max-w-2xl text-[11.5px] leading-relaxed text-white/38">{q.production.lead}</p>
+              </div>
+              <div className="grid gap-2 p-4 sm:grid-cols-2 sm:p-5">
+                {q.production.steps.map((step, index) => (
+                  <div
+                    key={step.title}
+                    className="rounded-xl border border-white/[0.06] bg-white/[0.022] px-4 py-3.5"
+                  >
+                    <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                      <span className="font-mono text-[9px] text-white/25">0{index + 1}</span>
+                      <span className="text-[13px] font-semibold text-white/85">{step.title}</span>
+                      <code className="font-mono text-[10px] text-brand-300/75">{step.file}</code>
+                    </div>
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-white/40">{step.description}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-start gap-2 border-t border-white/[0.07] px-5 py-3 sm:px-6">
+                <Info size={13} className="mt-0.5 shrink-0 text-brand-300/70" />
+                <p className="text-[10.5px] leading-relaxed text-white/35">{q.production.note}</p>
+              </div>
+            </div>
+          </Reveal>
+        )}
+
+        <Reveal delay={80}>
+          <div className="mt-10">
+            <div className="px-1">
+              <h3 className="text-[19px] font-semibold leading-snug tracking-[-0.01em] text-[#f2f2fc]">
+                {q.verification.title}
+              </h3>
+              <p className="mt-1.5 max-w-2xl text-[12px] leading-relaxed text-white/48">{q.verification.lead}</p>
+            </div>
+            <div className="glass-panel mt-4 overflow-hidden rounded-2xl">
+              <div className="hidden grid-cols-[1fr_2.2fr_1.2fr] gap-4 border-b border-white/[0.06] px-5 py-3 font-mono text-[9px] uppercase tracking-[0.16em] text-white/32 md:grid">
+                <span>{q.verification.columns.rung}</span>
+                <span>{q.verification.columns.proves}</span>
+                <span>{q.verification.columns.status}</span>
+              </div>
+              <ul>
+                {q.verification.rows.map((row) => {
+                  const tone = VERIFICATION_TONES[row.tone];
+                  return (
+                    <li
+                      key={row.rung}
+                      className="grid gap-1.5 border-b border-white/[0.04] px-5 py-3.5 last:border-b-0 md:grid-cols-[1fr_2.2fr_1.2fr] md:items-center md:gap-4"
+                    >
+                      <span className="text-[12.5px] font-semibold text-[#f2f2fc]">{row.rung}</span>
+                      <span className="text-[11.5px] leading-relaxed text-white/48">{row.proves}</span>
+                      <span
+                        className="w-fit rounded-full border px-2 py-0.5 font-mono text-[9.5px] leading-relaxed"
+                        style={{ color: tone.color, borderColor: tone.borderColor, background: tone.background }}
+                      >
+                        {row.status}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+            <p className="mt-3 px-1 text-[11px] leading-relaxed text-white/28">{q.verification.note}</p>
+          </div>
+        </Reveal>
 
         <div id="pairing" className="mt-16 scroll-mt-24">
           <Reveal>

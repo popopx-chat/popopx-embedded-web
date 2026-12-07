@@ -150,6 +150,11 @@ export interface HowCopy {
     d2dNote: string;
   };
   modes: ModeCopy[];
+  transportEyebrow: string;
+  transportTitle: string;
+  transportLead: string;
+  transportColumns: { transport: string; status: string; note: string };
+  transportFootnote: string;
   footnote: string;
 }
 
@@ -332,6 +337,11 @@ export interface PecsCopy {
   lead: string;
   tiersLabel: string;
   tiers: TierCopy[];
+  releaseLabel: string;
+  releaseTitle: string;
+  releaseLead: string;
+  releaseUnchanged: string;
+  releaseHighlightsLabel: string;
   budgetLabel: string;
   envelopeTitle: string;
   envelopeNote: string;
@@ -545,8 +555,14 @@ export interface ProvisioningCopy {
   };
   copy: string;
   note: string;
+  disclosureTitle: string;
+  disclosedReal: string[];
+  disclosedSimulated: string[];
   unsupported: string;
 }
+
+export type QuickstartModeId = "bench" | "production";
+export type VerificationTone = "verified" | "bench" | "hardware";
 
 export type QuickstartPathId = "a" | "b" | "c";
 
@@ -560,6 +576,7 @@ export interface QuickstartPathCopy {
   tab: string;
   title: string;
   summary: string;
+  verified: string;
   timeLabel: string;
   time: string;
   prereqLabel: string;
@@ -621,9 +638,24 @@ export interface QuickstartCopy {
   eyebrow: string;
   title: string;
   lead: string;
+  modeLabel: string;
+  modes: { id: QuickstartModeId; label: string; hint: string }[];
   pathLabel: string;
   paths: QuickstartPathCopy[];
   checklist: PortChecklistCopy;
+  production: {
+    title: string;
+    lead: string;
+    steps: { title: string; file: string; description: string }[];
+    note: string;
+  };
+  verification: {
+    title: string;
+    lead: string;
+    columns: { rung: string; proves: string; status: string };
+    rows: { rung: string; proves: string; status: string; tone: VerificationTone }[];
+    note: string;
+  };
   pairing: PairingLoopCopy;
   provisioning: ProvisioningCopy;
   footnote: string;

@@ -1,14 +1,17 @@
 import type { DocsCopy, SiteContent } from "./types";
+import { SDK_MANIFEST as SDK, formatKiB } from "./generated/sdk-manifest";
 
 type SiteWithoutChapters = Omit<SiteContent, "docs"> & {
   docs: Omit<DocsCopy, "chapters">;
 };
 
+const V = SDK.sdk.version;
+const boards = SDK.budgets.boards;
+
 export const siteZh: SiteWithoutChapters = {
   meta: {
-    title: "POPOPX Embedded — PECS v1.2 嵌入式身份与设备直连安全网络 SDK",
-    description:
-      "MIT 许可的 C11 SDK，让 ESP32、STM32、nRF52 与 RP2040 板子成为 POPOPX 加密网络中的独立节点：在 POPOPX Chat 里与设备聊天、远程控制、接收加密告警，并支持设备间直连联动——无需自建云后台。",
+    title: `POPOPX Embedded — PECS v${V} 嵌入式身份与设备直连安全网络 SDK`,
+    description: `MIT 许可的 C11 SDK，让 ESP32-S3、STM32、nRF52840、RP2040 与 POSIX 设备成为 POPOPX 加密网络中的独立节点：本地优先的设备身份、Noise 会话、机主签发授权与设备间直连——无需自建云后台。`,
   },
   nav: {
     brand: "POPOPX",
@@ -70,20 +73,20 @@ export const siteZh: SiteWithoutChapters = {
     language: "语言",
     languageOptions: { en: "EN", zh: "中文" },
     skipToContent: "跳到正文",
-    versionBadge: "PECS v1.2",
-    versionNote: "最新",
+    versionBadge: `PECS v${V}`,
+    versionNote: "安全闭环",
   },
   hero: {
-    badge: "PECS v1.2 · MIT 许可 · 永久免费",
+    badge: `PECS v${V} · MIT 许可 · 永久免费`,
     titleLine1: "让每一台硬件，",
     titleLine2: "都成为 POPOPX 加密网络里的",
     titleAccent: "独立节点。",
     tagline:
-      "无需自建云后台：直接用 POPOPX Chat 手机 / 电脑端收发加密消息、远程控制设备、接收实时告警，还支持设备之间直连联动。",
+      "无需自建云后台：直接用 POPOPX Chat 手机 / 电脑端收发端到端加密消息、接收实时告警，并让设备之间直接联动——本地直连，或经你自己托管的中继。",
     description:
-      "把同一个 C11 SDK 烧进 ESP32、STM32、nRF52、RP2040 或 Linux 设备，板子就拥有自己的 Ed25519 身份。扫一次二维码与手机配对后，它就能通过 BLE、UART、CAN 或 IP 与你的 POPOPX Chat 或其他设备交换加密消息——没有云账号，也没有月费。",
+      "把同一个 C11 SDK 烧进 ESP32-S3、STM32、nRF52840、RP2040 或 Linux 设备，板子就拥有自己的 Ed25519 身份。扫一次二维码与手机配对后，它就能与 POPOPX Chat 或其他设备交换加密消息——走参考 UART 链路，或经你自行集成的 BLE / Wi-Fi 适配器。没有云账号，也没有月费。",
     primaryCta: "15 分钟上手",
-    secondaryCta: "2 分钟配对演示",
+    secondaryCta: "2 分钟配对演练",
     tertiaryCta: "GitHub 加星",
     trustLine:
       "参考构建：ESP32-S3（ESP-IDF）· STM32F407 / H563（CMSIS）· nRF52840（Zephyr）· RP2040（Pico SDK）· POSIX。内置 PAL：FreeRTOS · Zephyr · 裸机。",
@@ -94,23 +97,23 @@ export const siteZh: SiteWithoutChapters = {
         sub: "密钥、凭据与 CRL 都留在设备本地。",
       },
       {
-        value: "4",
-        label: "种 OS 适配",
-        sub: "FreeRTOS · Zephyr · 裸机 · POSIX。",
+        value: "5",
+        label: "CI 构建的板级目标",
+        sub: "ESP32-S3、STM32 F407/H563、nRF52840、RP2040、POSIX。",
       },
       {
-        value: "10+",
-        label: "芯片家族",
-        sub: "ESP32、STM32、nRF52、RP2040 等。",
+        value: "3",
+        label: "层传输架构",
+        sub: "本地直连 · 设备间直连 · 可选自托管中继。",
       },
       {
-        value: "∞",
-        label: "无限设备",
-        sub: "没有席位费或单设备收费。",
+        value: "PECS_*",
+        label: "编译期宏控制规模",
+        sub: "无按设备授权费；peer、路由与链路数都是编译期上限。",
       },
     ],
     passport: {
-      label: "节点护照 · PECS v1.2",
+      label: `节点护照 · PECS v${V}`,
       chip: "Ed25519",
       serialCaption: "设备 ID",
       serial: "POPX-7F2C-9A31-B4E8-D05C",
@@ -120,7 +123,7 @@ export const siteZh: SiteWithoutChapters = {
         { k: "角色", v: "温度传感器" },
         { k: "公钥", v: "ed25519:9tK…Qe4" },
         { k: "会话", v: "Noise_XX_25519_ChaChaPoly_SHA256" },
-        { k: "传输", v: "BLE 5 · UART" },
+        { k: "传输", v: "UART · BLE GATT 适配器" },
       ],
       footer: "设备端签名 · 对端验证",
       governed: "授权依据",
@@ -130,72 +133,79 @@ export const siteZh: SiteWithoutChapters = {
   },
   how: {
     eyebrow: "硬件如何通信",
-    title: "你的硬件通过 POPOPX 通信的三种方式",
-    lead: "板子只需配对一次，之后怎么找到它由你决定：局域网内直连、跨公网走 POPOPX 加密消息网络，或者设备与设备之间直接对话——中间不需要手机，也不需要服务器。",
+    title: "三层传输架构，同一套 SDK",
+    lead: "本地直连（近场 / 局域网）、设备间直连，以及可选的自托管中继。每一层都明确说明字节由什么承载——SDK 从不声称穿透 NAT，也不提供全局 broker。",
     diagramLabel:
-      "三种消息路径动画图：局域网 / BLE 直连、经 POPOPX 加密网络中继，以及设备与设备直连",
+      "三层传输架构动画图：UART / BLE / Wi-Fi 局域网本地直连、设备间直连，以及只转发密文的可选自托管中继",
     diagram: {
-      caption: "三条消息路径 · 同一套 SDK",
+      caption: "三层传输架构 · 同一套 SDK",
       chat: "POPOPX Chat",
       chatSub: "iPhone · Android · Mac · 桌面端",
       device: "你的设备",
-      deviceSub: "ESP32 · STM32 · nRF52 · RP2040",
-      relay: "POPOPX 中继",
-      relaySub: "只转发密文",
+      deviceSub: "ESP32-S3 · STM32 · nRF52840 · RP2040",
+      relay: "自托管中继",
+      relaySub: "可选 · 只转发密文",
       sensor: "ESP32 传感器",
       sensorSub: "温控 · 门磁 · 水浸",
       controller: "STM32 执行器",
       controllerSub: "继电器 · 阀门 · 电机",
-      directLabel: "Wi-Fi 局域网 · BLE · UART · CAN",
-      directNote: "同一局域网或蓝牙范围内——完全不需要互联网",
-      relayLabel: "端到端加密队列",
-      relayNote: "人在外地也能控制；中继永远看不到明文",
-      d2dLabel: "D2D · 设备直连",
-      d2dNote: "不经手机中转 · 不经云端服务器",
+      directLabel: "本地直连 · 近场 / 局域网",
+      directNote: "同一局域网或信号范围内——完全不需要互联网",
+      d2dLabel: "设备间直连",
+      d2dNote: "路径中没有手机，也没有中继",
+      relayLabel: "可选自托管中继",
+      relayNote: "只转发密文 · 不承诺 NAT 穿透",
     },
     modes: [
       {
         id: "lan",
         index: "01",
-        code: "Wi-Fi 局域网 · BLE · UART · CAN",
-        title: "近场与局域网直连",
+        code: "UART · BLE GATT · Wi-Fi 局域网",
+        title: "本地直连——近场与局域网",
         summary:
-          "手机与设备在同一 Wi-Fi 网络或蓝牙范围内，直接点对点通信——完全不依赖互联网。",
+          "手机与设备在同一网络或信号范围内直接点对点通信：台架上的 UART、近距离的 BLE GATT、局域网里的 Wi-Fi UDP 链路。完全不依赖互联网。",
         bullets: [
-          "手机与板子之间建立点对点会话；现场外网断了，控制照常。",
-          "BLE 负责配对与短距离，UART / CAN 用于台架，Wi-Fi 局域网覆盖整个空间。",
+          "UART 与 POSIX 是仓库内的参考实现；BLE GATT 与 Wi-Fi 局域网是需你自行集成的适配器契约。",
+          "手机与板子之间建立点对点会话；外网断了，本地控制照常。",
         ],
         tag: "断外网照常控制",
       },
       {
-        id: "relay",
-        index: "02",
-        code: "POPOPX 加密消息网络",
-        title: "跨公网，就像给好友发加密消息",
-        summary:
-          "设备连网后，无论你在外地还是在家，POPOPX Chat 都能直接找到它——就像给好友发消息，走的是端到端加密队列。",
-        bullets: [
-          "控制指令与传感器数据都以加密 PECS 帧传输；中继只看到密文和路由元数据。",
-          "在外地、走蜂窝网络、隔着 NAT 都能用——设备主动外联，无需端口映射。",
-        ],
-        tag: "中继零隐私泄露",
-      },
-      {
         id: "d2d",
-        index: "03",
+        index: "02",
         code: "D2D · 设备与设备直连",
         title: "设备之间直接对话",
         summary:
-          "传感器可以直接指挥执行器，路径里没有手机也没有云：ESP32 温控把加密指令直接发给 STM32 控制器。",
+          "传感器可以直接指挥执行器，路径里没有手机也没有云：ESP32 温控把加密指令通过任意能承载整帧的适配器链路直接发给 STM32 控制器。",
         bullets: [
           "本地自动化自主运行：手机不在身边、外网断开也不瘫痪。",
-          "多台板子之间支持多跳转发；每个中继转发的都是它读不懂的密文。",
+          "多台板子之间支持多跳转发；每个转发节点转发的都是它读不懂的密文。",
         ],
         tag: "无需手机，无需服务器",
       },
+      {
+        id: "relay",
+        index: "03",
+        code: "可选自托管中继 · SMP",
+        title: "可选的自托管中继，用于远程可达",
+        summary:
+          "需要超出本地链路的可达性？自己运行一个中继——POPOPX SMP 节点——由它转发密封帧。中继是可选的、自托管的，永远不是信任锚。SDK 不承诺 NAT 穿透，请据此规划网络。",
+        bullets: [
+          "中继只能看到 34 字节帧头与密文，无法读取或伪造载荷。",
+          "远程不可达时降级为本地直连与 D2D——绝不会降级到更弱的安全模式。",
+        ],
+        tag: "自托管 · 可选",
+      },
     ],
+    transportEyebrow: "传输状态",
+    transportTitle: "哪些是随仓库交付的代码，哪些只是契约。",
+    transportLead:
+      "参考实现由 CI 构建。适配器契约只有文档——无线或套接字层由你实现。下表把这条界线画清楚。",
+    transportColumns: { transport: "传输", status: "状态", note: "实际交付内容" },
+    transportFootnote:
+      "传输就是一个整帧 send() 钩子；入口数据通过 popopx_transport_receive() 送回。SDK 自身从不打开套接字或无线电，也不承诺 NAT 穿透。",
     footnote:
-      "三种路径跑的是同一套端到端加密 PECS 帧。链路只决定字节怎么走，从不决定谁被信任。",
+      "三层跑的都是同一套端到端加密 PECS 帧。链路只决定字节怎么走，从不决定谁被信任。",
   },
   usecases: {
     eyebrow: "开箱即用的真实场景",
@@ -242,19 +252,19 @@ export const siteZh: SiteWithoutChapters = {
   scenarios: {
     eyebrow: "真实部署",
     title: "这套 SDK 为三种现场而做。",
-    lead: "同一套协议，三种截然不同的约束。体积数字是 SDK CI 为仓库内示例固件设的预算——实测值加 3% 余量——不是营销数字。",
+    lead: `同一套协议，三种截然不同的约束。体积数字是 v${V} CI 为仓库内示例固件设的预算——实测值加 3% 余量——不是营销数字。`,
     cards: [
       {
         id: "apartment",
         tag: "智能公寓",
         title: "断网也能继续的本地控制",
-        body: "ESP32-S3 温控器、门窗与水浸传感器通过 Wi-Fi 局域网或 BLE 与 POPOPX Chat 通信。上行链路断开时，定时与直接控制照常运行；告警排队，手机回来后补投。",
+        body: "ESP32-S3 温控器、门窗与水浸传感器通过 Wi-Fi 局域网适配器或 BLE GATT 与 POPOPX Chat 通信。上行链路断开时，定时与直接控制照常运行；告警排队，手机回来后补投。",
         points: [
-          "手机 ↔ 设备走局域网或 BLE，路径中没有 broker",
-          "ESP32-S3 示例镜像 ≤ 268 KiB Flash / 72.4 KiB DIRAM",
+          "手机 ↔ 设备走局域网或 BLE 适配器，路径中没有 broker",
+          `ESP32-S3 示例镜像 ≤ ${formatKiB(boards.esp32s3.recommended.flash)} KiB Flash / ${formatKiB(boards.esp32s3.recommended.ram)} KiB DIRAM`,
           "签名 OTA 复用同一条加密会话",
         ],
-        metric: "≤ 268 KiB",
+        metric: `≤ ${formatKiB(boards.esp32s3.recommended.flash)} KiB`,
         metricLabel: "ESP32-S3 镜像 Flash 上限（CI 预算）",
       },
       {
@@ -263,12 +273,12 @@ export const siteZh: SiteWithoutChapters = {
         title: "无外网：CRL 缓存 + 产线直连",
         body: "一台 STM32H5 控制器与其传感器组成直连 D2D 单元。网关只负责搬运签名 CRL，设备以 fail_closed 运行，因此过期或被篡改的列表会让单元停机，而不是悄悄降级。",
         points: [
-          "ESP32 → STM32 直连，数据路径中没有网关",
-          "CRL 经签名、epoch 校验并本地持久化",
-          "STM32H5 示例镜像 ≤ 17.4 KiB Flash / 2.1 KiB RAM",
+          "ESP32-S3 → STM32 直连，数据路径中没有网关",
+          "CRL 经签名、纪元校验并以 A/B 双槽本地持久化",
+          `STM32H563 示例镜像 ≤ ${formatKiB(boards["stm32-h563"].recommended.flash)} KiB Flash / ${formatKiB(boards["stm32-h563"].recommended.ram)} KiB RAM`,
         ],
-        metric: "≤ 17.4 KiB",
-        metricLabel: "STM32H5 镜像 Flash 上限（CMSIS，CI）",
+        metric: `≤ ${formatKiB(boards["stm32-h563"].recommended.flash)} KiB`,
+        metricLabel: "STM32H563 镜像 Flash 上限（CMSIS，CI）",
       },
       {
         id: "lab",
@@ -276,31 +286,31 @@ export const siteZh: SiteWithoutChapters = {
         title: "桌面上扫码配对，不需要控制台",
         body: "RP2040 与 nRF52840 板子用手机扫码完成配对，然后在 32 字节以内的主题下发布传感器读数。台架构建使用 RAM 凭据存储；量产时换成 Flash 或安全元件。",
         points: [
-          "RP2040 示例镜像 ≤ 87.7 KiB Flash / 27.2 KiB RAM",
-          "nRF52840（Zephyr）示例镜像 ≤ 43.6 KiB Flash / 38.7 KiB RAM",
+          `RP2040 示例镜像 ≤ ${formatKiB(boards.rp2040.recommended.flash)} KiB Flash / ${formatKiB(boards.rp2040.recommended.ram)} KiB RAM`,
+          `nRF52840（Zephyr）示例镜像 ≤ ${formatKiB(boards["zephyr-nrf52840"].recommended.flash)} KiB Flash / ${formatKiB(boards["zephyr-nrf52840"].recommended.ram)} KiB RAM`,
           "两块板共用同一套 popopx_pair 流程",
         ],
-        metric: "≤ 43.6 KiB",
+        metric: `≤ ${formatKiB(boards["zephyr-nrf52840"].recommended.flash)} KiB`,
         metricLabel: "nRF52840 镜像 Flash 上限（Zephyr，CI）",
       },
     ],
     footnote:
-      "镜像体积为 SDK CI 的尺寸预算（run 47672691089 实测值 + 3% 上限），覆盖仓库内完整示例（含 OS/运行时）；它约束的是示例固件，不是逐功能保证。Core + Router 静态代码在 Cortex-M4 -Os 下实测 19,131 B + 8,504 B。",
+      `镜像体积为 SDK CI 的尺寸分级预算（schema 2，run ${SDK.ci.budget_run} 实测值 + 3% 上限，覆盖率下限 ${SDK.ci.coverage_floor_pct}%），覆盖仓库内完整示例（含 OS/运行时）；它约束的是示例固件，不是逐功能保证。Core + Router 静态代码在 Cortex-M4 -Os 下实测 19,131 B + 8,504 B（v1.0）。`,
   },
   topology: {
     eyebrow: "三层结构，两条路径",
     title: "手机授权，设备直连。",
-    lead: "钱包是唯一的授权根。POPOPX Edge 是可选本地中继，不是信任锚。只要双方凭据都带有对方公钥，任意两台设备都能建立 Noise 会话，路径中无需任何中继。",
+    lead: "钱包是唯一的授权根。POPOPX Edge 是可选的、自托管的中继——不是信任锚，D2D 也不需要它。只要双方凭据都带有对方公钥，任意两台设备都能在路径中没有中继的情况下建立 Noise 会话。",
     diagramLabel:
-      "交互式拓扑：身份钱包、可选 Edge 中继与四类设备，包含直连与中继路径",
+      "交互式拓扑：身份钱包、可选自托管中继与四类设备，包含直连与中继路径",
     diagram: {
       walletSub: "Ed25519 · 安全隔区",
       walletRoot: "授权根",
-      edgeSub: "可选 · 中继 · 应用层 CRL 缓存",
+      edgeSub: "可选 · 自托管 · 应用层 CRL 缓存",
       edgeSees: "只见 34 字节帧头 + 密文",
       edgeNotAnchor: "不是信任锚",
-      edgeBadge: "可选本地中继",
-      edgeOffPath: "不在直连路径上",
+      edgeBadge: "可选中继",
+      edgeOffPath: "不在 D2D 路径上",
       directNoRelay: "设备直连 · 无中继",
       directPath: "直连路径",
       mobileCredential: "PC 凭据",
@@ -309,7 +319,7 @@ export const siteZh: SiteWithoutChapters = {
     },
     layers: {
       identity: "01 · 身份钱包",
-      edge: "02 · 可选本地中继",
+      edge: "02 · 可选自托管中继",
       nodes: "03 · 设备",
     },
     legend: {
@@ -457,11 +467,11 @@ export const siteZh: SiteWithoutChapters = {
       },
       edge: {
         id: "edge",
-        label: "POPOPX Edge",
-        sublabel: "可选本地中继",
-        short: "Edge（可选）",
+        label: "自托管中继",
+        sublabel: "可选 POPOPX Edge · SMP 节点",
+        short: "中继（可选）",
         detail:
-          "本地中继：向已知路由转发 PECS 帧。它不是证书机构，也不是信任锚。路由器会立即调用下一跳链路；链路断开时的存储转发与 CRL 缓存属于应用策略。存在直连路径时，可以完全去掉。",
+          "由你自己托管、向已知路由转发 PECS 帧的中继。它不是证书机构，也不是信任锚，并且不承诺 NAT 穿透。路由器会立即调用下一跳链路；链路断开时的存储转发与 CRL 缓存属于应用策略。存在直连路径时，它可以被完全去掉。",
         facts: [
           { k: "角色", v: "可选中继" },
           { k: "可见范围", v: "34 字节帧头 + 密文" },
@@ -527,7 +537,7 @@ export const siteZh: SiteWithoutChapters = {
       },
     },
     footnote:
-      "SDK 提供四个板级示例（ESP32、STM32、nRF52840、RP2040）、一个配对示例与主机测试。所有板卡复用同一套公开头文件，外加一个 PAL、一个整帧链路适配器与应用自有的存储/签名实现；四个固件目标全部在 CI 中编译。",
+      "SDK 提供四个板级示例（ESP32、STM32、nRF52840、RP2040）、一个配对示例与主机测试。所有板卡复用同一套公开头文件，外加一个 PAL、一个整帧链路适配器与应用自有的存储/签名实现；四个固件目标与 POSIX 构建全部在 CI 中编译。",
   },
   value: {
     eyebrow: "为什么选择 POPOPX",
@@ -535,7 +545,7 @@ export const siteZh: SiteWithoutChapters = {
     lead: "传统 IoT 架构按设备计费、断网即停，还要替你保管用户数据。POPOPX 把身份、授权与消息放回设备本身，以及用户自己的手机。",
     oldLabel: "传统云方案",
     newLabel: "POPOPX 方案",
-    cta: "运行 4 步配对演示",
+    cta: "打开交互式密码学协议演练",
     items: [
       {
         id: "billing",
@@ -579,7 +589,7 @@ export const siteZh: SiteWithoutChapters = {
         title: "换主控，不重写安全层",
         problem: "缺芯或降本迫使更换 MCU，身份、凭证与网络代码往往要整套重写。",
         solution:
-          "一套 C11 API、一种凭证格式，覆盖 ESP32、STM32、Nordic、RP2040 与 Embedded Linux；NXP 与 RISC-V 目标复用同一套 PAL 契约，无需重造安全栈。",
+          "一套 C11 API、一种凭证格式，覆盖 ESP32-S3、STM32 F407/H563、nRF52840、RP2040 与 POSIX。换新芯片时复用同一套 PAL 契约，而不是重造安全栈；CI 构建的目标恰好就是这五个。",
         metric: "1",
         metricLabel: "跨平台统一 C API",
       },
@@ -597,7 +607,7 @@ export const siteZh: SiteWithoutChapters = {
       },
     ],
     footnote:
-      "以上范围指 SDK 的本地优先身份与消息链路；需要远程可达时，可自托管可选的 POPOPX Edge/SMP 中继。NXP 与 RISC-V 目标复用 PAL；仓库 CI 实测目标为 ESP32-S3、STM32、nRF52840/Zephyr、RP2040 与 POSIX。",
+      "范围：SDK 的本地优先身份与消息链路。需要扩展可达范围时，用户可自行运行可选的 POPOPX Edge/SMP 自托管中继；SDK 本身不提供 NAT 穿透，也不提供全局 broker。仓库内 CI 构建的目标为 ESP32-S3、STM32 F407/H563、nRF52840/Zephyr、RP2040 与 POSIX。",
   },
   capabilities: {
     eyebrow: "为零云设备群而生",
@@ -641,9 +651,9 @@ export const siteZh: SiteWithoutChapters = {
         id: "topology",
         number: "04",
         icon: "network",
-        title: "设备直连，Edge 可选",
+        title: "设备直连，中继可选",
         description:
-          "只要链路能承载整帧——BLE GATT、UART、CAN-FD 或 IP——两台设备就能直接运行 Noise。POPOPX Edge 只是可选本地中继，不是必经跳点。",
+          "只要链路的适配器能承载整帧，两台设备就能直接运行 Noise：参考 UART，或由你自行集成的 BLE GATT / CAN-FD / Wi-Fi 适配器。自托管中继是可选的，永远不是必经跳点。",
         metric: "0",
         metricLabel: "必需中继",
         tag: "拓扑",
@@ -740,7 +750,7 @@ export const siteZh: SiteWithoutChapters = {
         id: "d2d",
         label: "设备到设备会话",
         values: {
-          popopx: { kind: "yes", text: "Wi-Fi · BLE · UART · CAN" },
+          popopx: { kind: "yes", text: "参考 UART · BLE/Wi-Fi/CAN 适配器" },
           "esp-mqtt": { kind: "no", text: "经 Broker 中转" },
           aws: { kind: "no", text: "经云端中转" },
           tb: { kind: "no", text: "经服务器中转" },
@@ -784,7 +794,7 @@ export const siteZh: SiteWithoutChapters = {
         id: "conformance",
         label: "公开线格式契约",
         values: {
-          popopx: { kind: "yes", text: "PECS v1.2 · 尺寸冻结" },
+          popopx: { kind: "yes", text: `PECS v${V} · 尺寸冻结` },
           "esp-mqtt": { kind: "text", text: "MQTT 3.1.1 / 5.0" },
           aws: { kind: "text", text: "AWS 协议" },
           tb: { kind: "text", text: "平台 API" },
@@ -802,9 +812,9 @@ export const siteZh: SiteWithoutChapters = {
     moreLabel: "PECS 定义可度量的部分。",
   },
   pecs: {
-    eyebrow: "POPOPX EMBEDDED 兼容标准 · v1.2",
+    eyebrow: `POPOPX EMBEDDED 兼容标准 · v${V}`,
     title: "一份线格式契约，两种构建形态。",
-    lead: "PECS v1.2 把头文件中的帧、握手、凭据、CRL 与配对格式保持冻结，并在其上增加期限、rekey、多发布者 OTA 与路由通告控制流。“兼容”指线上字节一致，而不是一个 Logo 计划。",
+    lead: `PECS v${V} 将 v1.2 的每一种帧、握手、凭据、CRL 与配对格式保持冻结，并关闭对抗性审查发现的六项问题：配对重放持久化、身份提供者 ABI 2、CRL 双槽原子性、授权链校验门槛与签名 v2 路由通告。“兼容”指线上字节一致，而不是一个 Logo 计划。`,
     tiersLabel: "你链接什么",
     tiers: [
       {
@@ -831,7 +841,7 @@ export const siteZh: SiteWithoutChapters = {
         name: "Router",
         tagline: "Core 加转发与多链路分发。",
         description:
-          "增加路由选择、TTL 处理与整帧链路回调。Edge 或多链路设备链接这一层；单个叶子传感器可能只需要 Core。",
+          "增加路由选择、TTL 处理与整帧链路回调。自托管中继或多链路设备链接这一层；单个叶子传感器可能只需要 Core。",
         flash: "约 28 KiB*",
         ram: "8,504 B（含 8 KiB 环）",
         badge: "Core + Router",
@@ -842,10 +852,16 @@ export const siteZh: SiteWithoutChapters = {
           "TTL 递减与环路抑制",
           "接收环缓冲，默认 8 KiB",
           "广播目的地址 0xFFFF…FF",
-          "适合作为可选本地 Edge",
+          "适合作为可选的自托管中继",
         ],
       },
     ],
+    releaseLabel: "安全闭环",
+    releaseTitle: `从 v${SDK.sdk.previous_version} 到 v${V}`,
+    releaseLead:
+      "对 v1.2.0 的对抗性审查产生六项闭环。所有线格式保持不变；变严格的只有状态、存储与验证。",
+    releaseUnchanged: "线格式不变 · v1.2 的字节仍可解码",
+    releaseHighlightsLabel: "变更内容",
     budgetLabel: "线格式包络",
     envelopeTitle: "默认帧与握手尺寸",
     envelopeNote:
@@ -971,8 +987,8 @@ export const siteZh: SiteWithoutChapters = {
       },
     ],
     statusLabels: {
-      reference: "参考构建",
-      planned: "自行移植",
+      reference: "参考实现",
+      planned: "自带移植",
     },
     certificationTitle: "如何集成一块新板卡",
     certificationLead:
@@ -1000,7 +1016,7 @@ export const siteZh: SiteWithoutChapters = {
       },
     ],
     footnote:
-      "PECS 是头文件中的线格式规范，不是认证机构。*Flash 数字为 v1.0 Cortex-M4 -Os 的 Core（19,131 B）与 Core+Router（约 28 KiB）测量；v1.1 新增了凭据、CRL、配对与存储模块，v1.2 又加入会话期限、rekey、多发布者 OTA 与路由通告，请在目标板上复测。",
+      `PECS 是头文件中的线格式规范，不是认证机构。*Flash 数字为 v1.0 Cortex-M4 -Os 的 Core（19,131 B）与 Core+Router（约 28 KiB）测量；凭据、CRL、配对与存储模块，以及 v1.2 的会话/OTA/路由增量都另计。v${V} 的示例镜像受 CI 尺寸分级（run ${SDK.ci.budget_run}）约束；请在目标板上复测。`,
     cta: "打开 PECS 参考",
   },
   trust: {
@@ -1010,9 +1026,10 @@ export const siteZh: SiteWithoutChapters = {
     license: {
       title: "永久 MIT",
       tag: "SDK 许可",
-      body: "POPOPX Embedded SDK 采用 MIT 许可。可以放进闭源固件、修改并再分发，没有单设备收费，也没有商业功能闸门。",
+      body: "POPOPX Embedded SDK 采用 MIT 许可。可以放进闭源固件、修改并再分发，没有单设备收费，也没有商业功能闸门。设备群规模由编译期宏决定——PECS_MAX_PEERS、PECS_MAX_ROUTES 与 PECS_MAX_LINKS——而不是厂商的计费表。",
       points: [
         "没有开放核心拆分：吊销、配对与安全存储适配器都在 MIT 代码树中。",
+        "没有人为设备群上限：peers、routes 与 links 都是编译期上限，不是许可证数量。",
         "商业集成支持单独提供，不改变许可证。",
         "网站自身采用 AGPL-3.0-only；SDK 与网站的许可证不同。",
       ],
@@ -1053,7 +1070,8 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       tag: "吊销",
       body: "CRL 是一份签名列表，不是一次服务器调用。SDK 负责解码、验证、存储与加载；如何送到设备上则有意留给产品决定。",
       points: [
-        "纪元必须严格递增；过期列表会被拒绝，而不是静默复用。",
+        "存储通过 crl_a / crl_b 双槽加 crl_commit 标记提交：先擦除非活动槽、写入新列表，再写标记。槽或标记撕裂即 POPOPX_ERR_CORRUPT。",
+        "纪元必须严格递增；过期列表或纪元回滚会被拒绝，而不是静默复用。",
         "serial 0 表示吊销该 issuer 签发的全部序号。",
         "SDK 不附带 HTTP、BLE 或二维码分发通道。请自行选择一种，并在本地执行 crl_max_age_s / fail_closed。",
       ],
@@ -1064,7 +1082,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         { field: "条目", bytes: "40 × N", note: "subject(32) + serial u64 LE" },
         { field: "签名", bytes: "64", note: "覆盖头部 + 条目" },
       ],
-      note: "默认 PECS_CRL_MAX_ENTRIES 为 16，因此结构体为 760 字节（56 字节头 + 640 字节条目 + 64 字节签名）。",
+      note: "默认 PECS_CRL_MAX_ENTRIES 为 16，因此结构体为 760 字节（56 字节头 + 640 字节条目 + 64 字节签名）；持久化槽带 CRC 保护，每个上限 776 字节。",
     },
     benchmarks: {
       title: "实测，并明确空白",
@@ -1127,7 +1145,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ram: "520 B/会话",
         },
       ],
-      note: "主机握手 = 3 条 Noise 消息 + 双方 97 字节绑定。AEAD = 对 966 字节明文执行 seal + open。Core 代码为 v1.0 arm-none-eabi-gcc -Os，未包含 v1.1 的凭据/CRL/配对/存储模块与 v1.2 的期限、rekey、OTA 与路由新增；Router 加默认 8 KiB 接收环在 Cortex-M4 上实测 8,504 B。集成后请按基准章节的方法复测。",
+      note: `主机握手 = 3 条 Noise 消息 + 双方 97 字节绑定。AEAD = 对 966 字节明文执行 seal + open。Core 代码为 v1.0 arm-none-eabi-gcc -Os，未包含 v1.1 的凭据/CRL/配对/存储模块与 v1.2/v1.2.1 的期限、rekey、OTA、路由与安全闭环新增；Router 加默认 8 KiB 接收环在 Cortex-M4 上实测 8,504 B。当前示例预算见文档基准章节（CI run ${SDK.ci.budget_run}）。集成后请按该章节的方法复测。`,
     },
     footnote:
       "本页没有任何基准数字构成目标板保证。仓库测试与基准方法才是事实来源；请用你的编译器、优化等级与密码学后端重跑。",
@@ -1135,7 +1153,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
   examples: {
     eyebrow: "真实硬件，不是幻灯片",
     title: "从传感器到网关，使用真实 SDK 调用。",
-    lead: "四个由 CI 构建的固件示例，外加一个底层 D2D 演示，全部基于 v1.2 头文件。四个板级标签页与仓库文件一致；D2D 演示是节选示意。",
+    lead: `四个由 CI 构建的固件示例，外加一个底层 D2D 演示，全部基于 v${V} 头文件。四个板级标签页与仓库文件一致；D2D 演示是节选示意。`,
     tabLabel: "选择构建",
     fileLabel: "文件",
     items: {
@@ -1292,7 +1310,20 @@ static int board_identity_load(void *ctx, popopx_identity *id)
   quickstart: {
     eyebrow: "三条路径 · 一套 SDK",
     title: "选一条路径，走到配对完成。",
-    lead: "Path A 烧录一个完整的 ESP32-S3 节点；Path B 用七次调用驱动高层 API；Path C 用七步 PAL 清单把 SDK 移植到新芯片。",
+    lead: "Path A 烧录一个完整的 ESP32-S3 节点；Path B 用七次调用驱动高层 API；Path C 用七步 PAL 清单把 SDK 移植到新芯片。准备离开台架时，切换到「硬件集成」。",
+    modeLabel: "模式",
+    modes: [
+      {
+        id: "bench",
+        label: "台架演示",
+        hint: "自包含 · 不需要第二块板、不需要手机、不需要持久化存储",
+      },
+      {
+        id: "production",
+        label: "硬件集成",
+        hint: "机主签发凭据 · 两个节点 · 断电重启验证",
+      },
+    ],
     pathLabel: "选择路径",
     paths: [
       {
@@ -1334,6 +1365,7 @@ I (356) PECS: [PECS] message on lamp: on`,
           },
         ],
         note: "`examples/esp32` 是 CI 构建的温控器参考；这个文件是从 set-target 到会话验证的最短完整路径。",
+        verified: "已验证：CI 编译 · 单芯片自检",
       },
       {
         id: "b",
@@ -1375,6 +1407,7 @@ I (356) PECS: [PECS] message on lamp: on`,
           },
         ],
         note: "`popopx_pair` 会在二维码 bearer 上阻塞；其余全部由 `popopx_poll` 驱动。`popopx_deinit` 会擦除上下文，包括会话密钥。",
+        verified: "已验证：CI 编译 · 七次调用的主机流程",
       },
       {
         id: "c",
@@ -1416,6 +1449,7 @@ I (356) PECS: [PECS] message on lamp: on`,
           },
         ],
         note: "勾选进度只保存在本标签页；七步与文档中的 PAL 启动顺序一致。",
+        verified: "指南：自检在你的板子上运行",
       },
     ],
     checklist: {
@@ -1470,6 +1504,81 @@ I (356) PECS: [PECS] message on lamp: on`,
       templateTitle: "目录模板",
       templateNote: "构建系统只需要 `include/` 与 `core/` 源码；板级代码放在 `ports/` 下。",
     },
+    production: {
+      title: "从台架演示到可出货硬件",
+      lead: "台架路径证明协议与 API 成立。量产还要补上六项集成义务——没有一项是可选的。",
+      steps: [
+        {
+          title: "机主签发的凭据",
+          file: "信任锚 + PC 凭据",
+          description:
+            "用机主签名的凭据替换自签发引导凭据，并在产线预置时固定机主公钥。",
+        },
+        {
+          title: "持久化存储",
+          file: "pair · pair_used · crl_a / crl_b / crl_commit",
+          description:
+            "持久化凭据、配对重放环与 CRL A/B 双槽。写入真正落盘后才确认，并要挺过断电。",
+        },
+        {
+          title: "第二个物理节点",
+          file: "link_uart.c · BLE 适配器",
+          description:
+            "在两块板之间通过参考 UART 链路或 BLE GATT 适配器完成 0xB8 配对与凭据交换。",
+        },
+        {
+          title: "CRL 分发",
+          file: "应用自有通道",
+          description:
+            "选择二维码、BLE、HTTP 或 USB；每个验证方都执行 crl_max_age_s 与 fail_closed，并保持纪元严格递增。",
+        },
+        {
+          title: "并发契约",
+          file: "owner 线程 · SPSC 环",
+          description:
+            "handle 只由一个 owner 线程调用，接收环由传输层喂入，ISR 不进入 API。DROP_OLDEST 仅限单线程使用。",
+        },
+        {
+          title: "重启与吊销演练",
+          file: "断电重启 · serial 0",
+          description:
+            "证明重启后会话 fail-closed、被吊销的 serial 离线即被拒收、撕裂的 CRL 槽报 POPOPX_ERR_CORRUPT。",
+        },
+      ],
+      note: "这与下方「已验证结果阶梯」是同一把尺子。台架演示不等于量产的硬件集成。",
+    },
+    verification: {
+      title: "已验证结果阶梯",
+      lead: "每一级实际证明了什么——以及没有证明什么。",
+      columns: { rung: "层级", proves: "证明了什么", status: "状态" },
+      rows: [
+        {
+          rung: "CI 编译",
+          proves: "每次推送，Core 与示例都用目标工具链构建成功。",
+          status: "5 块板 + POSIX · CI run",
+          tone: "verified",
+        },
+        {
+          rung: "单机自检",
+          proves: "同一颗芯片上的两个 PECS 上下文完成 Noise XX、双向绑定与一次密封往返。",
+          status: "台架演示 · Path A",
+          tone: "bench",
+        },
+        {
+          rung: "双节点互通",
+          proves: "两块真实板卡在真实链路上完成配对、授权并交换加密帧。",
+          status: "你的硬件 · 集成",
+          tone: "hardware",
+        },
+        {
+          rung: "重启恢复",
+          proves: "凭据、配对重放环与 CRL 槽在断电后依然完整，并保持 fail-closed。",
+          status: "你的存储 · 集成",
+          tone: "hardware",
+        },
+      ],
+      note: "本网站不声称最后两级已经达成；它们需要你在自己的硬件上验证。",
+    },
     pairing: {
       eyebrow: "配对闭环 · 设备 ↔ POPOPX CHAT",
       title: "扫一次码，路径里再无云端。",
@@ -1519,13 +1628,13 @@ I (356) PECS: [PECS] message on lamp: on`,
         { name: "POPOPX Chat · iOS", status: "v1.2.0 — App Store 审核中", tone: "pending" },
         { name: "POPOPX Chat · Android", status: "v1.2 — 可用", tone: "ready" },
         { name: "POPOPX Chat · macOS", status: "v1.2 — 可用", tone: "ready" },
-        { name: "PECS 协议", status: "v1.2 — 线格式稳定", tone: "stable" },
+        { name: "PECS 协议", status: `v${V} — 线格式稳定`, tone: "stable" },
       ],
     },
     provisioning: {
-      badge: "配对 + 签名授权 · 实时演示",
-      title: "不依赖云端，完成配对、授权与吊销。",
-      lead: "双栏联动展示完整生产流程：MCU 生成 0xB8 自签名配对邀约，手机钱包勾选应用权限，用 Ed25519 对 RFC 8785 排序的 POPOPX_AUTHORIZATION 本地签名，设备离线完成验签。所有密钥与签名都在本标签页真实生成。",
+      badge: "交互式密码学协议演练 · 实时演示",
+      title: "逐步看清密码学配对闭环。",
+      lead: "分屏演练完整生产流程：MCU 生成 0xB8 自签名配对邀约，手机钱包勾选应用权限，用 Ed25519 对规范化的 POPOPX_AUTHORIZATION 签名，设备离线完成验签。密码学是真实的；围绕它的手机、链路与 MCU 外壳为模拟，并在下方明确标注。",
       steps: [
         { id: "offer", label: "硬件出码", note: "真实 121 字节 0xB8 邀约" },
         { id: "scan", label: "手机扫码选权", note: "权限位 + 有效期" },
@@ -1666,17 +1775,29 @@ I (356) PECS: [PECS] message on lamp: on`,
         signature: "签名",
       },
       copy: "复制",
-      note: "POPOPX_AUTHORIZATION 是演示中钱包侧使用的排序 JSON 授权记录；在 PECS v1.2 线格式上，同一把机主密钥还会签署二进制 PC 凭证与 PR CRL。Ed25519 运算为真实 Web Crypto；摄像头、BLE/UART 传输与 OTA 下发为模拟。",
+      disclosureTitle: "这个标签页里哪些是真实的",
+      disclosedReal: [
+        "通过 Web Crypto 执行的 Ed25519 密钥、签名与验签",
+        "121 字节 0xB8 邀约、PC 凭据布局、能力位与有效期",
+        "POPOPX_AUTHORIZATION 的 RFC 8785 规范化 JSON、签名 PR CRL 与严格的纪元校验",
+        "MCU 侧的篡改、过期与吊销拒绝",
+      ],
+      disclosedSimulated: [
+        "手机摄像头、BLE/UART 链路与 OTA 下发",
+        "MCU 时序、存储持久性与重启行为",
+        "POPOPX Chat 钱包界面；机主密钥在本浏览器标签页内生成",
+      ],
+      note: "POPOPX_AUTHORIZATION 是本演练中钱包侧使用的规范化 JSON 授权记录；在 PECS 线格式上，同一把机主密钥还会签署二进制 PC 凭据与 PR CRL，文档解释这两层产物的区别。Ed25519 运算为真实 Web Crypto；摄像头、BLE/UART 链路、OTA 下发、MCU 存储与重启行为为模拟。",
       unsupported:
         "当前浏览器未开放 Web Crypto Ed25519，请使用最新版 Chrome、Edge、Firefox 或 Safari。",
     },
     footnote:
-      "Path A 与 Path C 都是自包含的台架方案：Path A 把两个 PECS 上下文放在同一颗芯片上，Path C 的自检会在任何射频工作之前核对冻结尺寸。下方的配对演示使用真实 Web Crypto，但手机钱包为模拟。",
+      "Path A 与 Path C 都是自包含的台架方案：Path A 把两个 PECS 上下文放在同一颗芯片上，Path C 的自检会在任何射频工作之前核对冻结尺寸。下方的交互式密码学协议演练使用真实的 Web Crypto 原语，并模拟手机钱包、链路与 MCU 外壳。",
   },
   docs: {
     eyebrow: "文档",
     title: "完整设计，连同所有配置项。",
-    lead: "架构、PECS v1.2 线格式契约、C API、移植指南、一致性表格与实测基准。中英双语，随 SDK 版本更新。",
+    lead: `架构、PECS v${V} 线格式契约、C API、移植指南、一致性表格与实测基准。中英双语，随 SDK 版本更新。`,
     sidebarLabel: "章节",
     groups: [
       { id: "start", label: "快速开始" },
@@ -1709,7 +1830,7 @@ I (356) PECS: [PECS] message on lamp: on`,
     chapterLabel: "章节",
     tocEmpty: "本章没有分节。",
     mobileSelect: "选择章节",
-    note: "文档对应 PECS v1.2 / SDK 1.2.0。线格式尺寸由 static_assert 约束；示例目标均在 CI 中构建。",
+    note: `文档对应 PECS v${V} / SDK ${V}（commit ${SDK.sdk.commit}）。线格式尺寸由 static_assert 约束；五块板级目标与 POSIX 均在 CI 中构建（尺寸分级：run ${SDK.ci.budget_run}，覆盖率下限 ${SDK.ci.coverage_floor_pct}%）。`,
   },
   footer: {
     tagline:

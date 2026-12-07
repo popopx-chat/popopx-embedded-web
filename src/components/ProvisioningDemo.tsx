@@ -889,6 +889,41 @@ export function ProvisioningDemo() {
       ) : null}
 
       <div className="border-b border-white/[0.07] px-5 py-4 sm:px-7">
+        <div className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.14em] text-white/38">
+          <Info size={11} />
+          {p.disclosureTitle}
+        </div>
+        <div className="mt-2.5 grid gap-2 md:grid-cols-2">
+          <div className="rounded-xl border border-signal-500/20 bg-signal-500/[0.04] px-3.5 py-3">
+            <div className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-signal-300/80">
+              {locale === "zh" ? "真实执行" : "Real"}
+            </div>
+            <ul className="mt-1.5 space-y-1">
+              {p.disclosedReal.map((item) => (
+                <li key={item} className="flex items-start gap-1.5 text-[10.5px] leading-relaxed text-white/45">
+                  <CheckCircle size={10} className="mt-[3px] shrink-0 text-signal-400/70" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="rounded-xl border border-amber-300/15 bg-amber-300/[0.035] px-3.5 py-3">
+            <div className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-amber-200/70">
+              {locale === "zh" ? "模拟" : "Simulated"}
+            </div>
+            <ul className="mt-1.5 space-y-1">
+              {p.disclosedSimulated.map((item) => (
+                <li key={item} className="flex items-start gap-1.5 text-[10.5px] leading-relaxed text-white/45">
+                  <span className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-amber-200/60" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div className="border-b border-white/[0.07] px-5 py-4 sm:px-7">
         <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {p.steps.map((step, index) => {
             const done = index < stepIndex;

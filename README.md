@@ -14,12 +14,14 @@ Official portal and developer documentation for **POPOPX Embedded**, the cross-p
 
 A bilingual (English / 简体中文) product portal and documentation center covering:
 
-- **Three roles, not three tiers** — owner identity wallet → **optional** local Edge relay → device nodes, with an interactive topology for Direct D2D, relay forwarding and phone-signed authorization. The Edge is never a trust anchor.
-- **Capabilities & comparison** — Ed25519 identity, `Noise_XX_25519_ChaChaPoly_SHA256` sessions, PC credentials, signed CRLs, 34-byte D2D frames and a 64-frame replay window; direct device-to-device links (Wi-Fi / BLE / UART / CAN), bounded 8 KiB RX ring, no cloud requirement.
-- **PECS v1.2** — Core vs Core+Router build shapes, the frozen 34-byte frame, 32/80/48-byte Noise messages, 97-byte identity bind, PC credential, PR revocation list, pairing offer, session deadlines and rekey, multi-publisher OTA with progress callbacks, route adverts, layered architecture and a silicon status matrix.
+- **Three roles, not three tiers** — owner identity wallet → **optional** self-hosted Edge relay → device nodes, with an interactive topology for Direct D2D, relay forwarding and phone-signed authorization. The Edge is never a trust anchor, and the site makes no NAT-traversal claim.
+- **Three transport layers, honestly labelled** — Local Direct (UART / BLE host / Wi-Fi LAN), Device-to-Device, and an optional self-hosted relay. A status matrix distinguishes **reference implementation** (UART / POSIX, CI-built) from **adapter contract** (BLE GATT, Wi-Fi LAN, CAN-FD — integration required).
+- **Capabilities & comparison** — Ed25519 identity, `Noise_XX_25519_ChaChaPoly_SHA256` sessions, PC credentials, signed CRLs, 34-byte D2D frames and a 64-frame replay window; bounded 8 KiB RX ring, no cloud requirement, compile-time macro scaling with no per-device licence fees.
+- **PECS v1.2.1** — the frozen wire format plus the security closure: pairing replay persistence, identity-provider ABI 2, CRL two-slot atomicity, the authorization chain gate, signed v2 route adverts, and the concurrency contract with schema-2 size tiers. Core vs Core+Router build shapes, session deadlines and rekey, multi-publisher OTA, layered architecture and a silicon status matrix.
+- **Single source of truth** — `scripts/sync-from-sdk.mjs` reads the SDK's `web-manifest.json` and generates `src/content/generated/sdk-manifest.ts`; homepage version pills, SEO tokens, protocol constants and the five dev-board CI budgets (minimal / recommended / full) all render from it. `npm run sync:sdk` / `sync:sdk:check`.
 - **Hardware examples** — in-tree, CI-built firmware for ESP32-S3 (ESP-IDF), STM32F407/H563 (CMSIS), nRF52840 (Zephyr) and RP2040 (Pico SDK), plus a Direct D2D seal/open example and an interactive PECS budget generator.
-- **Quickstart & provisioning demo** — the five-step `popopx.h` flow (init, pair, connect, publish, poll), ESP-IDF / STM32 / Zephyr build guides, and a **real in-browser Ed25519 demo**: a 0xB8 pairing offer and a binary PC credential are signed with Web Crypto, verified against issuer, subject, possession and validity-window checks, then tampered or expired on demand. Keys never leave the tab.
-- **Documentation center** — six chapters: architecture whitepaper, PECS v1.2 wire format, C API and integration, security model and storage, the mobile profile (BLE GATT / UART pairing and revocation with POPOPX Chat), benchmarks and platform notes.
+- **Quickstart & interactive cryptographic walkthrough** — lab (bench demo) and production (hardware integration) tabs for the `popopx.h` flow (init, pair, connect, publish, poll), a verification ladder that states what each rung proves, and a **real in-browser Ed25519 walkthrough**: a 0xB8 pairing offer and a binary PC credential are signed with Web Crypto, verified against issuer, subject, possession and validity-window checks, then tampered or expired on demand. A disclosure panel marks exactly what is real and what is simulated; keys never leave the tab.
+- **Documentation center** — ten chapters: architecture whitepaper, PECS v1.2.1 wire format, C API and integration, security model and storage, the mobile profile, benchmarks with CI size tiers, getting started, porting, conformance, and the v1.2.1 security closure.
 
 ### Stack
 
@@ -42,11 +44,15 @@ Requires Node.js ≥ 22.12.
 npm install        # install dependencies
 npm run dev        # dev server on http://localhost:5173
 npm run typecheck  # tsc --noEmit
+npm run sync:sdk   # regenerate src/content/generated/sdk-manifest.ts from the SDK checkout
+npm run sync:sdk:check  # fail if the committed manifest is stale
 npm run build      # typecheck + production build to dist/
 npm run preview    # preview the build on http://localhost:4173
 ```
 
 The build must finish with **zero warnings and zero errors**. Vendor code is split into `vendor-react`, `vendor-glisse` and `vendor-qrcode` chunks to stay under the size warning threshold.
+
+`sync:sdk` expects the SDK repository as a sibling checkout (`../popopx-embedded/web-manifest.json`); pass `--manifest PATH` / `--out PATH` to override either side. It is not part of `build`, because the site must build without the SDK tree.
 
 ### Project structure
 
@@ -99,8 +105,8 @@ The site is a fully static SPA. Build output is `dist/`. Deep links use hashes (
 
 ### Engineering notes
 
-- **Nothing is mocked in the provisioning demo.** Ed25519 keygen, the 121-byte 0xB8 offer, the binary PC credential (97-byte header + label + signature), ownership, possession and validity-window checks, tampering and expiry are computed with Web Crypto in the browser. Browsers without Ed25519 support get an explicit "unsupported" state.
-- Technical claims on the site are intentionally scoped: board targets are labelled `reference` (in-tree, CI-built) or `planned`, and Zephyr is presented as complementary rather than replaced.
+- **The walkthrough discloses its own boundary.** Ed25519 keygen, the 121-byte 0xB8 offer, the binary PC credential (97-byte header + label + signature), ownership, possession and validity-window checks, tampering and expiry are computed with Web Crypto in the browser; the panel marks exactly which steps run for real and which are simulated, and browsers without Ed25519 support get an explicit "unsupported" state.
+- Technical claims on the site are intentionally scoped: transports are labelled **reference** (UART / POSIX, in-tree and CI-built), **adapter contract** (BLE GATT, Wi-Fi LAN, CAN-FD — integration required) or **planned**, and Zephyr is presented as complementary rather than replaced. Scaling is described as compile-time macros with no per-device licence fee.
 - Accessibility: keyboard-operable topology nodes, skip link, focus-visible rings, ARIA tab/panel wiring, `prefers-reduced-motion` fallbacks, semantic tables and labels on all controls.
 
 ### License
@@ -115,12 +121,14 @@ The **POPOPX Embedded SDK** is licensed **MIT** (see the [SDK repository](https:
 
 **POPOPX Embedded** 的官方门户与开发者文档站，中英双语，覆盖：
 
-- **三种角色，而非三个层级** — 所有者身份钱包 → **可选**本地 Edge 中继 → 设备节点；交互式拓扑覆盖 Direct D2D、中继转发与手机签名授权。Edge 永远不是信任锚。
-- **核心优势与对比矩阵** — Ed25519 身份、`Noise_XX_25519_ChaChaPoly_SHA256` 会话、PC 凭证、签名 CRL、34 字节 D2D 帧与 64 帧重放窗口；Wi-Fi / BLE / UART / CAN 设备直连、8 KiB 有界接收环、不依赖云端。
-- **PECS v1.2** — Core 与 Core+Router 两种构建形态、冻结的 34 字节帧、32/80/48 字节 Noise 消息、97 字节身份 bind、PC 凭证、PR 撤销列表、配对 offer、会话期限与 rekey、带进度回调的多发布者 OTA、路由通告、分层架构与芯片状态矩阵。
+- **三种角色，而非三个层级** — 所有者身份钱包 → **可选**自托管 Edge 中继 → 设备节点；交互式拓扑覆盖 Direct D2D、中继转发与手机签名授权。Edge 永远不是信任锚，站点不对 NAT 穿透做任何承诺。
+- **三层传输，如实标注** — Local Direct（UART / BLE 主机 / Wi-Fi 局域网）、Device-to-Device 与可选的自托管中继。状态矩阵明确区分**参考实现**（UART / POSIX，CI 构建）与**适配器契约**（BLE GATT、Wi-Fi 局域网、CAN-FD——需集成）。
+- **核心优势与对比矩阵** — Ed25519 身份、`Noise_XX_25519_ChaChaPoly_SHA256` 会话、PC 凭证、签名 CRL、34 字节 D2D 帧与 64 帧重放窗口；8 KiB 有界接收环、不依赖云端，编译期宏配置规模化、无按设备授权费。
+- **PECS v1.2.1** — 冻结的线格式加上安全闭环：配对重放持久化、身份提供者 ABI 2、CRL 双槽原子性、授权链门禁、签名 v2 路由通告，以及并发契约与 schema-2 尺寸档位。Core 与 Core+Router 两种构建形态、会话期限与 rekey、多发布者 OTA、分层架构与芯片状态矩阵。
+- **单一事实来源** — `scripts/sync-from-sdk.mjs` 读取 SDK 的 `web-manifest.json`，生成 `src/content/generated/sdk-manifest.ts`；首页版本、SEO 令牌、协议常量与五款开发板的 CI 预算（minimal / recommended / full）全部由它渲染。`npm run sync:sdk` / `sync:sdk:check`。
 - **实战硬件样例** — 仓库内、由 CI 构建的 ESP32-S3（ESP-IDF）、STM32F407/H563（CMSIS）、nRF52840（Zephyr）与 RP2040（Pico SDK）固件示例，附 Direct D2D 密封/解封示例与交互式 PECS 预算生成器。
-- **快速接入与配对授权演示** — `popopx.h` 五步流程（init、pair、connect、publish、poll）、ESP-IDF / STM32 / Zephyr 构建指南，以及**真实运行的浏览器内 Ed25519 演示**：Web Crypto 签名 0xB8 配对 offer 与二进制 PC 凭证，执行签发者、subject、持有性与有效期四项校验，并可现场篡改或过期。私钥始终只存在于当前标签页。
-- **文档中心** — 六章：架构白皮书、PECS v1.2 线格式、C API 与集成、安全模型与存储、移动端档案（与 POPOPX Chat 的 BLE GATT / UART 配对与撤销闭环）、基准与平台说明。
+- **快速接入与交互式密码学协议演练** — `popopx.h` 流程提供「台架演示」与「硬件集成」双标签，附逐级说明「验证了什么」的验收阶梯；浏览器内 Ed25519 演练用 Web Crypto 签名 0xB8 配对 offer 与二进制 PC 凭证，执行签发者、subject、持有性与有效期校验，并可现场篡改或过期。披露面板逐项标明哪些真实、哪些模拟；私钥始终只存在于当前标签页。
+- **文档中心** — 十章：架构白皮书、PECS v1.2.1 线格式、C API 与集成、安全模型与存储、移动端档案、基准与 CI 尺寸档位、快速开始、移植指南、一致性，以及 v1.2.1 安全闭环。
 
 ### 技术栈
 
@@ -134,18 +142,22 @@ Vite 8（Rolldown）+ React 19 + TypeScript 7（strict）+ Tailwind CSS 4（`@th
 npm install        # 安装依赖
 npm run dev        # 开发服务器 http://localhost:5173
 npm run typecheck  # 类型检查（tsc --noEmit）
+npm run sync:sdk   # 从 SDK 检出重新生成 src/content/generated/sdk-manifest.ts
+npm run sync:sdk:check  # 已提交的清单过期时报错
 npm run build      # 类型检查 + 生产构建（输出 dist/）
 npm run preview    # 本地预览构建产物 http://localhost:4173
 ```
 
 构建要求**零警告、零错误**；React、glisse、qrcode 已拆分为独立 vendor chunk。
 
+`sync:sdk` 期望 SDK 仓库以兄弟目录检出（`../popopx-embedded/web-manifest.json`），可用 `--manifest PATH` / `--out PATH` 覆盖两端。它不在 `build` 中，因为站点必须能在没有 SDK 树的机器上构建。
+
 ### 目录结构
 
 ```text
 src/components/   # 导航、Hero、拓扑、优势/对比、PECS、样例/裁剪器、
                   # 快速接入、配对演示、文档阅读器、页脚、代码块、图标、UI 原语
-src/content/      # 中英文案、六章双语文档、共享代码语料与类型契约
+src/content/      # 中英文案、十章双语文档、共享代码语料与类型契约
 src/i18n.tsx      # 语言上下文：无刷新切换、<html lang> / 标题 / 描述同步
 public/           # favicon、og.png、robots.txt、sitemap.xml、CNAME、_redirects
 ```
@@ -162,7 +174,7 @@ public/           # favicon、og.png、robots.txt、sitemap.xml、CNAME、_redir
 
 ### 工程与合规
 
-- 配对授权演示**没有任何模拟数据**：密钥生成、121 字节 0xB8 offer、二进制 PC 凭证（97 字节头 + label + 签名）、所有者/subject/持有性/有效期校验、篡改与过期全部由 Web Crypto 在浏览器内完成；不支持 Ed25519 的浏览器会显示明确的不可用状态。
-- 芯片支持状态标注为 `reference`（仓库内、CI 构建）或 `planned`；Zephyr 定位为互补而非替代，不虚构认证结论。
+- 演练**披露自身边界**：密钥生成、121 字节 0xB8 offer、二进制 PC 凭证（97 字节头 + label + 签名）、所有者/subject/持有性/有效期校验、篡改与过期全部由 Web Crypto 在浏览器内完成；面板逐项标明哪些步骤真实执行、哪些为模拟；不支持 Ed25519 的浏览器会显示明确的不可用状态。
+- 芯片与传输状态如实标注：`reference`（UART / POSIX，仓库内、CI 构建）、`adapter contract`（BLE GATT、Wi-Fi 局域网、CAN-FD——需集成）或 `planned`；Zephyr 定位为互补而非替代。规模化为编译期宏配置，无按设备授权费，不虚构认证结论。
 - 无障碍：拓扑节点可键盘操作、跳过导航链接、焦点环、ARIA tab/panel、`prefers-reduced-motion` 降级、语义化表格与控件标签。
 - **POPOPX Embedded SDK** 采用 **MIT** 许可证（见 [SDK 仓库](https://github.com/popopx-chat/popopx-embedded)）；**本仓库站点源码**采用 **AGPL-3.0-only**（见 [`LICENSE`](./LICENSE)），两者互相独立。`glisse` 为 MIT，Vite / React / Tailwind CSS / `qrcode` 各自遵循其许可证。

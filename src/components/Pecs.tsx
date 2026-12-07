@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useSite } from "../i18n";
 import type { TierCopy } from "../content/types";
+import { SDK_MANIFEST } from "../content/generated/sdk-manifest";
 import { ArrowRight, Check, Cpu, LayersIcon, Zap } from "./Icons";
 import { Reveal, RichText, SectionHeading } from "./ui";
 
@@ -93,6 +94,7 @@ export function Pecs() {
   const { t, locale } = useSite();
   const p = t.pecs;
   const zh = locale === "zh";
+  const highlights = zh ? SDK_MANIFEST.release.highlights_zh : SDK_MANIFEST.release.highlights_en;
   const [selectedLayer, setSelectedLayer] = useState(p.layers[1]?.id ?? p.layers[0]?.id);
   const layer = p.layers.find((item) => item.id === selectedLayer) ?? p.layers[0];
 
@@ -129,6 +131,44 @@ export function Pecs() {
             ))}
           </div>
         </div>
+
+        <Reveal delay={100}>
+          <div className="mt-4 overflow-hidden rounded-3xl border border-brand-400/20 bg-brand-500/[0.045] p-5 sm:p-6">
+            <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr] lg:gap-10">
+              <div>
+                <div className="mono-label !text-[9px]">{p.releaseLabel}</div>
+                <h3 className="mt-2 text-[18px] font-semibold tracking-tight text-white/92">{p.releaseTitle}</h3>
+                <div className="mt-3 flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                  <span className="rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-1 text-white/55">
+                    v{SDK_MANIFEST.release.from}
+                  </span>
+                  <ArrowRight size={12} className="text-white/30" />
+                  <span className="rounded-full border border-brand-400/40 bg-brand-500/[0.16] px-2.5 py-1 text-brand-200">
+                    v{SDK_MANIFEST.release.to}
+                  </span>
+                </div>
+                <p className="mt-3 text-[12px] leading-relaxed text-white/45">{p.releaseLead}</p>
+                <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-signal-500/25 bg-signal-500/[0.07] px-2.5 py-1 text-[9.5px] text-signal-300/85">
+                  <Check size={11} />
+                  {p.releaseUnchanged}
+                </span>
+              </div>
+              <div>
+                <div className="mono-label !text-[9px]">{p.releaseHighlightsLabel}</div>
+                <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {highlights.map((highlight) => (
+                    <li
+                      key={highlight}
+                      className="rounded-xl border border-white/[0.06] bg-white/[0.025] px-3.5 py-3 text-[11px] leading-relaxed text-white/48"
+                    >
+                      {highlight}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </Reveal>
 
         <Reveal delay={100}>
           <div className="mt-4 grid gap-4 rounded-3xl border border-white/[0.07] bg-white/[0.018] p-5 sm:p-6 lg:grid-cols-[1.2fr_1fr] lg:gap-10">
@@ -240,7 +280,7 @@ export function Pecs() {
                   </div>
                   <div className="mt-5 flex items-center gap-2 border-t border-white/[0.06] pt-4 font-mono text-[9px] uppercase tracking-[0.12em] text-white/30">
                     <LayersIcon size={12} />
-                    PECS v1.2 · C11 ABI
+                    PECS v{SDK_MANIFEST.sdk.version} · C11 ABI
                   </div>
                 </div>
               </div>

@@ -1,4 +1,7 @@
 import type { DocChapter } from "./types";
+import { SDK_MANIFEST, formatKiB } from "./generated/sdk-manifest";
+
+const V = SDK_MANIFEST.sdk.version;
 
 export const docsZh: DocChapter[] = [
   {
@@ -148,10 +151,10 @@ popopx_credential_issue(&owner, &cred, cred_buf, sizeof(cred_buf),
     id: "pecs",
     number: "02",
     group: "concepts",
-    title: "PECS v1.2 线格式",
-    subtitle: "帧、Noise 消息、控制载荷、凭证、CRL 与配对 URI。",
+    title: `PECS v${V} 线格式`,
+    subtitle: `帧、Noise 消息、控制载荷、凭证、CRL 与配对 URI。自 v1.2 起线格式未变。`,
     readTime: "13 分钟",
-    updated: "2026-12-06",
+    updated: "2026-12-07",
     blocks: [
       {
         type: "p",
@@ -756,9 +759,9 @@ link_uart_start(&router);               /* u16-LE 长度 + 帧 */`,
     number: "08",
     group: "security",
     title: "安全模型与存储",
-    subtitle: "信任锚、启动门槛、撤销、熵源，以及诚实的硬件边界。",
+    subtitle: "信任锚、启动门槛、撤销、熵源、v1.2.1 闭环，以及诚实的硬件边界。",
     readTime: "14 分钟",
-    updated: "2026-12-06",
+    updated: "2026-12-07",
     blocks: [
       {
         type: "p",
@@ -870,7 +873,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       { type: "h2", text: "撤销语义" },
       {
         type: "p",
-        text: "CRL 是带 epoch 的已签名 `(subject, serial)` 列表。`popopx_crl_store` 先读取已持久化的 epoch，只在新的 epoch 严格更大时接受更新；列表与 epoch 存放在不同的存储键下（`PECS_STORE_KEY_CRL`、`PECS_STORE_KEY_CRL_EPOCH`），因此重放旧列表无法在重启后复活已撤销凭证——前提是存储本身存活。",
+        text: "CRL 是带 epoch 的已签名 `(subject, serial)` 列表。持久化使用两个槽位加一个提交标记：`popopx_crl_store` 先擦除 `crl_a` / `crl_b` 中不活跃的那个槽，在里面写入新列表，再写 `crl_commit`。新 epoch 必须严格更大，否则以 `POPOPX_ERR_VERSION` 拒绝更新。撕裂的槽位或标记报告为 `POPOPX_ERR_CORRUPT`，绝不半装入。升级后首次启动会做一次性迁移，导入 v1.1 的 `crl` / `crl_epoch` 键；`popopx_crl_store_clear()` 会移除两个槽位与标记。",
       },
       {
         type: "table",
@@ -880,7 +883,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ["`fail_closed = 0`", "CRL 缺失或过期时返回 `valid = 0`，由应用决定"],
           ["`crl_max_age_s = 0`", "关闭本地过期门槛；签名与锚仍强制"],
           ["`now_s = 0`", "无可信时钟目标关闭时间策略；签名与锚仍强制"],
-          ["持久化列表损坏（`POPOPX_ERR_CORRUPT`）", "视为缺失：fail-open 降级，fail-closed 拒绝"],
+          ["持久化列表损坏（`POPOPX_ERR_CORRUPT`）", "撕裂的 `crl_a` / `crl_b` 槽位或 `crl_commit` 标记视为缺失：fail-open 降级，fail-closed 拒绝"],
           ["存储后端故障（`POPOPX_ERR_IO`）", "两种模式下都致命——总线损坏不是策略问题"],
           ["持久化列表旧于已存 epoch（回滚）", "`popopx_crl_store` 以 `POPOPX_ERR_VERSION` 拒绝写入；加载时 fail-closed 拒绝启动，fail-open 保持 `valid = 0`"],
         ],
@@ -892,6 +895,26 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       {
         type: "p",
         text: "`popopx_init` 加载已持久化的列表，并通过 `h.crl` / `h.crl_valid` 暴露。撤销在 `popopx_authorization_check()` 内部强制执行：对端握手使用的同一门禁会验证签名、锚、subject 绑定、能力与 CRL 拦截；匹配的 `(subject, serial)` 条目返回 `POPOPX_ERR_AUTH`——serial 0 撤销该 subject 的全部序列号。没有已验证列表时，`fail_closed = 1` 返回 `POPOPX_ERR_NOTFOUND`，而不是未经检查地放行。应用仍可直接调用 `popopx_crl_contains()` 用于自己的展示逻辑，但不再需要记得单独做一次查询。",
+      },
+      { type: "h2", text: "v1.2.1 安全闭环" },
+      {
+        type: "p",
+        text: "对 v1.2.0 的对抗性审查产出了六项闭环。线格式未变——v1.2 的字节仍可解码——但状态、存储与验证变得更严格。第 09 章逐项展开，这里先给摘要：",
+      },
+      {
+        type: "list",
+        items: [
+          "**配对重放持久化：** 被接受的 offer 在配对报告成功之前落入 `PECS_STORE_KEY_PAIR_USED` 下 4 槽位 CRC 保护的环形区；写入失败则配对失败，`popopx_pair_used_reset()` 负责清空。",
+          "**身份提供者 ABI 2：** `public_key`、`sign` 与 X25519 `dh` 钩子让安全元件承担 Noise 静态步骤；provider 证明自验证并以 `POPOPX_ERR_BINDING` 绑定，全零 DH 输出被拒绝。",
+          "**CRL 双槽原子性：** `crl_a` / `crl_b` 加 `crl_commit`，epoch 必须严格递增，撕裂数据报告 `POPOPX_ERR_CORRUPT`，v1.1 键一次性迁移。",
+          "**授权链门禁：** `popopx_authorization_check_chain()` 在决策时对每个委派环节重新对照锚验证，并逐环节检查 CRL；拒绝计入 `authz_denied`。深度为 1 的 `popopx_authorization_check()` 仍是快路径。",
+          "**签名 v2 路由通告：** `POPOPX-PECS-ADVERT-v2`，签发者钉扎，每链路每 1000 ms 8 条，路由 90 s 老化，计数器 `adverts_rate_limited` / `sig_rejected` / `trusted` / `routes_expired`。",
+          "**并发契约与尺寸档位：** 每个句柄一个所有者线程，传输侧喂入 SPSC RX 环形区，ISR 不进入 API，schema-2 尺寸档位与故障注入测试。",
+        ],
+      },
+      {
+        type: "p",
+        text: "从 v1.2.0 升级是即插即用的源码变更：重新编译，并执行一次存储迁移。之后若降级回 v1.2.0，`pair_used` 与 CRL 槽位不会被读取，因此应重新配网而不是回滚。",
       },
       { type: "h2", text: "重放与中继行为" },
       {
@@ -913,6 +936,10 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ["rekey 掉队帧", "旧密钥帧每方向上限 16 帧", "超出墓碑窗口的帧被丢弃"],
           ["伪造签名器身份", "`popopx_init` 常数时间绑定签名器/身份（`POPOPX_ERR_BINDING`）", "被调换的适配器在签出任何内容前就被拒绝"],
           ["以运行时长冒充墙上时钟", "只有 `POPOPX_TIME_RTC` / `POPOPX_TIME_TRUSTED` 参与有效性检查", "撒谎的 RTC 仍会撒谎；把墙上时间当作不受信输入"],
+          ["跨重启重放配对 offer", "成功前写入 4 槽位 CRC 保护的 `pair_used` 环形区；`popopx_pair_used_reset()` 清空", "已接受过的 offer 无法二次消费；重置由应用掌控"],
+          ["伪造路由通告", "`POPOPX-PECS-ADVERT-v2` 签发者钉扎 + 签名；限速并老化", "中继仍可选择不通告"],
+          ["委派链降级", "`popopx_authorization_check_chain()` 逐环节重新验证并逐环节查 CRL", "超过 `PECS_MAX_CHAIN` 的深度被拒绝，而不是截断"],
+          ["跨线程使用 API", "成文的单所有者契约；SPSC RX 环形区；ISR 不进入 API", "契约无法机器强制；审查中保持关注"],
         ],
       },
       { type: "h2", text: "不在范围内" },
@@ -1043,13 +1070,13 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     number: "06",
     group: "tools",
     title: "基准与平台说明",
-    subtitle: "实测主机数据、v1.0 代码尺寸，以及在你的板子上要重测什么。",
+    subtitle: "实测主机数据、v1.2.1 示例的 CI 尺寸档位，以及在你的板子上要重测什么。",
     readTime: "9 分钟",
-    updated: "2026-12-06",
+    updated: "2026-12-07",
     blocks: [
       {
         type: "p",
-        text: "本页每个数字要么是在仓库密码核心上实测，要么明确标注为未实测。v1.2 没有 MCU 目标时延数据，因为测量环境没有 ARM 交叉编译器。",
+        text: "本页每个数字要么是在仓库密码核心上实测，要么明确标注为未实测。v1.2.1 没有 MCU 目标时延数据——测量环境没有 ARM 交叉编译器，时延仍是目标板上的实测功课。",
       },
       { type: "h2", text: "主机实测" },
       {
@@ -1080,6 +1107,26 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         tone: "warn",
         title: "这些是 v1.0 代码尺寸",
         text: "v1.1 增加了凭证、CRL、配对与存储模块，v1.2 又加入会话期限、rekey、多发布者 OTA 与路由通告，核心尺寸预计增长。路由器数字包含 8 KiB 接收环；若构建覆盖了 `PECS_RX_QUEUE_BYTES`，比较时应扣除。引用到数据手册前，请用你的编译器与标志重测。",
+      },
+      { type: "h2", text: "示例固件的 CI 尺寸档位" },
+      {
+        type: "p",
+        text: `Schema 2 把随仓库交付的示例放在三档上：minimal（裁掉可选特性的示例）、recommended（CI 预算，实测 + 3% 余量）与 full（+10% 的硬上限）。下表的数值来自 CI run ${SDK_MANIFEST.ci.budget_run}、SDK 提交 \`${SDK_MANIFEST.ci.measured_sdk_commit}\`，覆盖率下限 ${SDK_MANIFEST.ci.coverage_floor_pct}%。它们约束的是包含操作系统与运行时的示例固件——不是逐特性的承诺。`,
+      },
+      {
+        type: "table",
+        head: ["开发板", "工具链", "Minimal flash / RAM", "Recommended flash / RAM", "Full flash / RAM"],
+        rows: Object.values(SDK_MANIFEST.budgets.boards).map((board) => [
+          board.label,
+          board.toolchain,
+          `${formatKiB(board.minimal.flash)} / ${formatKiB(board.minimal.ram)} KiB`,
+          `${formatKiB(board.recommended.flash)} / ${formatKiB(board.recommended.ram)} KiB`,
+          `${formatKiB(board.full.flash)} / ${formatKiB(board.full.ram)} KiB`,
+        ]),
+      },
+      {
+        type: "p",
+        text: "POSIX 构建同样在 CI 中运行，但不按 flash 档位设预算门禁，因为主机二进制的工具链开销不同。集成时请对照你自己的链接映射，而不是这些数字。",
       },
       {
         type: "p",
@@ -1125,7 +1172,7 @@ printf("handshake avg: %.3f ms\\n", (double)(t1 - t0) / N / 1000.0);`,
       },
       {
         type: "p",
-        text: "对于 MCU 时延，v1.2 唯一诚实的答案是“在目标板上测量”。主机数据描述的是密码核心，不是 STM32H5 或 nRF52840。核心离开桌面 CPU 后，Flash 等待周期、指令缓存、硬件 RNG 时延与链路栈会占主导。",
+        text: `对于 MCU 时延，v${V} 唯一诚实的答案是“在目标板上测量”。主机数据描述的是密码核心，不是 STM32H5 或 nRF52840。核心离开桌面 CPU 后，Flash 等待周期、指令缓存、硬件 RNG 时延与链路栈会占主导。`,
       },
       {
         type: "callout",
@@ -1330,13 +1377,13 @@ void popopx_pal_set(const popopx_pal *pal);`,
     number: "07",
     group: "conformance",
     title: "一致性：错误码、能力位与冻结尺寸",
-    subtitle: "声称支持 PECS v1.2 之前，移植与产品必须满足的表格。",
+    subtitle: `声称支持 PECS v${V} 之前，移植与产品必须满足的表格。`,
     readTime: "5 分钟",
     updated: "2026-12-07",
     blocks: [
       {
         type: "p",
-        text: "PECS 的一致性刻意做成机械可查：每个函数返回十九个状态码之一，能力位是固定的四位掩码，线格式尺寸由 `static_assert` 冻结。构建结果与这里任何一张表不符，就不是 PECS v1.2。",
+        text: `PECS 的一致性刻意做成机械可查：每个函数返回十九个状态码之一，能力位是固定的四位掩码，线格式尺寸由 \`static_assert\` 冻结。构建结果与这里任何一张表不符，就不是 PECS v${V}。`,
       },
       { type: "h2", text: "状态码" },
       {
@@ -1396,6 +1443,8 @@ void popopx_pal_set(const popopx_pal *pal);`,
           ["凭据上限", "193 B", "`static_assert(PECS_CRED_MAX_SIZE == 193)`"],
           ["配对邀约", "121 B", "0xB8 自签名邀约解析器"],
           ["CRL 上限（16 条）", "760 B", "56 B 头 + 16 × 40 B + 64 B 签名"],
+          ["CRL 持久化槽位（含 CRC）", "776 B", "两个槽位 `crl_a` / `crl_b` 加 `crl_commit`"],
+          ["配对重放环形区", "4 槽位", "`PECS_STORE_KEY_PAIR_USED`，CRC 保护"],
           ["默认整帧", "1024 B", "`PECS_MAX_FRAME_SIZE`"],
           ["默认最大明文", "966 B", "1024 − 34 帧头 − 16 tag − 8 主题余量"],
         ],
@@ -1418,6 +1467,115 @@ void popopx_pal_set(const popopx_pal *pal);`,
         tone: "warn",
         title: "一致性不代表什么",
         text: "通过以上验收，不等于认证了你的射频栈、密钥存储或产品安全。它只证明 PECS 的字节与状态机按规范实现——仅此而已。",
+      },
+    ],
+  },
+  {
+    id: "security-closure",
+    number: "09",
+    group: "security",
+    title: "v1.2.1 安全闭环",
+    subtitle: "来自 v1.2.0 对抗性审查的六项闭环——线格式相同，状态更严格。",
+    readTime: "8 分钟",
+    updated: "2026-12-07",
+    blocks: [
+      {
+        type: "p",
+        text: "v1.2.1 是安全闭环版本，不是协议修订。每个 v1.2 帧、握手、凭证、CRL 与配对格式都逐字节未变；变的是 SDK 愿意保留的状态、它对持久化写入强制的顺序，以及它在接受一条路由或一个委派环节之前要求的证据。本章逐项记录每个闭环的失效模式与重置开关。",
+      },
+      {
+        type: "callout",
+        tone: "success",
+        title: "兼容性声明",
+        text: "v1.2.0 对端可与 v1.2.1 对端互通：线格式已冻结。新增内容是本地的——存储槽位、provider 钩子、计数器与门禁——因此混合车队可以逐节点升级。",
+      },
+      { type: "h2", text: "1 · 配对重放持久化" },
+      {
+        type: "p",
+        text: "在 v1.2.1 之前，被接受的配对 offer 只记在 RAM 里，一次重启就会让同一个 121 字节 offer 重新暴露于重放。闭环在配对报告成功之前，把每个被接受的 offer 记入 `PECS_STORE_KEY_PAIR_USED` 下 4 槽位、CRC 保护的环形区。写入失败则配对失败——节点绝不确认一次它记不住的配对。`popopx_pair_used_reset()` 是唯一受支持的清空方式，调用它是应用的显式决定，例如恢复出厂。",
+      },
+      {
+        type: "list",
+        items: [
+          "先写后认：持久记录先于成功返回，绝不反过来。",
+          "逐槽 CRC：撕裂写入在加载时被检出，仅当整槽完整性检查失败时按未使用处理——绝不静默接受。",
+          "四个槽位界定窗口：环形区按现实的重复配对节奏设计，而不是长期审计。",
+        ],
+      },
+      { type: "h2", text: "2 · 身份提供者 ABI 2" },
+      {
+        type: "p",
+        text: "v1.2 的身份提供者能加载密钥并签名，但无法执行 Noise 静态步骤中的 X25519 一半，因此安全元件无法持有 Noise 静态密钥。ABI 2（`POPOPX_IDENTITY_PROVIDER_ABI` = 2）增加 `public_key`、`sign` 与计算 X25519 的 `dh` 钩子，并把全零共享密钥当作无效密钥而不是可用密钥拒绝。`popopx_session_init_provider()` 针对 provider 运行握手；没有安全元件的板子继续用 `popopx_identity_provider_software()` 的参考实现。",
+      },
+      {
+        type: "list",
+        items: [
+          "provider 证明（对会话上下文的签名）在使用前自验证；不一致以 `POPOPX_ERR_BINDING` 暴露。",
+          "全零 DH 输出在密钥派生之前被拒绝，与 `popopx_random` 的全零规则一致。",
+          "ABI 2 是增量式的：既有软件 provider 通过 `popopx_identity_provider_software()` 继续编译。",
+        ],
+      },
+      { type: "h2", text: "3 · CRL 双槽原子性" },
+      {
+        type: "p",
+        text: "v1.1 方案把列表与 epoch 放在两个互不相关的键下，两次写入之间掉电可能留下新列表配旧 epoch，或反之。v1.2.1 存储两个完整槽位 `crl_a` 与 `crl_b`，并用 `crl_commit` 标记提交：擦除不活跃槽，写入新列表（CRC 保护，上限 776 字节），再写标记。加载只信任标记指向、且 CRC 通过的槽位。",
+      },
+      {
+        type: "list",
+        items: [
+          "epoch 严格递增：过期列表或回滚是 `POPOPX_ERR_VERSION`，绝不静默复用。",
+          "撕裂的槽位或标记是 `POPOPX_ERR_CORRUPT`；fail-closed 拒绝授权，fail-open 报告 `valid = 0`。",
+          "升级后首次加载执行一次性迁移，导入 v1.1 的 `crl` / `crl_epoch`。",
+          "`popopx_crl_store_clear()` 清除两个槽位与标记，用于退役与测试。",
+        ],
+      },
+      { type: "h2", text: "4 · 授权链门禁" },
+      {
+        type: "p",
+        text: "委派凭证构成最多 `PECS_MAX_CHAIN`（4）个环节的链。v1.2.0 验证叶子并信任产生它的路径。`popopx_authorization_check_chain()` 在决策时对照钉扎锚重新验证每个环节，并逐环节查询 CRL，被吊销的中间环节无法继续授权叶子。深度为 1 的 `popopx_authorization_check()` 保留为常见情形的快路径；它现在定义为单环节的链函数。",
+      },
+      {
+        type: "p",
+        text: "拒绝可观测：除 `POPOPX_ERR_ARG` 外的每次失败决策都会累加 `authz_denied`，产品可以对反复拒绝告警，而不是指望某行日志被看见。",
+      },
+      { type: "h2", text: "5 · 签名 v2 路由通告" },
+      {
+        type: "p",
+        text: "路由通告告诉邻居经由某节点可达哪些目的地。v1.2.0 中通告是明文数据，中继可以伪造。v1.2.1 以 `POPOPX-PECS-ADVERT-v2` 签名并钉扎预期签发者，未钉扎签发者的帧被拒绝并计入 `sig_rejected`。限速为每链路每 1000 ms 8 条（`adverts_rate_limited`），路由 90 s 后老化过期（`routes_expired`），被接受的通告计入 `trusted`。",
+      },
+      {
+        type: "table",
+        head: ["计数器", "含义"],
+        rows: [
+          ["`adverts_rate_limited`", "被逐链路限速丢弃的通告"],
+          ["`sig_rejected`", "签名或签发者钉扎失败的通告"],
+          ["`trusted`", "被接受并装入路由表的通告"],
+          ["`routes_expired`", "90 s 内没有新通告而被移除的路由"],
+        ],
+      },
+      { type: "h2", text: "6 · 并发契约、尺寸档位与故障注入" },
+      {
+        type: "p",
+        text: "并发契约现在是接口的一部分：一个所有者线程调用句柄，传输侧喂入单生产者/单消费者 RX 环形区，ISR 留在 API 之外。`DROP_OLDEST` 明确仅限单线程。尺寸预算迁移到 schema 2——minimal（+1% 警告）、recommended（+3% 门禁）与 full（+10% 上限）——CI 套件增加了针对存储故障、撕裂槽位与限速的故障注入测试，覆盖率下限 88%。",
+      },
+      { type: "h2", text: "在你的硬件上验证升级" },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "针对 v1.2.1 头文件重新编译，并在你实际发布的修订上运行主机套件。",
+          "配对一次，断电重启，重放同一 offer：必须被拒绝，并且在再次重启后仍被拒绝。",
+          "在测试构建中中断一次 `popopx_crl_store` 写入，确认得到 `POPOPX_ERR_CORRUPT` 而不是半装入的列表。",
+          "吊销链中的一个中间凭证，确认叶子在离线状态下停止授权。",
+          "让测试中继发出错误签名的通告，确认 `sig_rejected` 累加且该路由从不出现。",
+          "用模拟 ISR 上下文喂入 RX 环形区，确认 API 从不被中断进入。",
+        ],
+      },
+      {
+        type: "callout",
+        tone: "info",
+        title: "细节在哪里",
+        text: "安全章覆盖信任锚、时钟、熵源与撤销策略；本章是带失效模式的变更记录。两者都随 SDK 版本化，线格式章仍是字节级参考。",
       },
     ],
   },

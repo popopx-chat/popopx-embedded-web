@@ -8,7 +8,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sync:sdk": "node scripts/sync-from-sdk.mjs",
+    "sync:sdk:check": "node scripts/sync-from-sdk.mjs --check"
   },
   "dependencies": {
     "glisse": "^1.0.2",

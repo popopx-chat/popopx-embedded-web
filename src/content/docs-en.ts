@@ -1,4 +1,7 @@
 import type { DocChapter } from "./types";
+import { SDK_MANIFEST, formatKiB } from "./generated/sdk-manifest";
+
+const V = SDK_MANIFEST.sdk.version;
 
 export const docsEn: DocChapter[] = [
   {
@@ -148,10 +151,10 @@ popopx_credential_issue(&owner, &cred, cred_buf, sizeof(cred_buf),
     id: "pecs",
     number: "02",
     group: "concepts",
-    title: "PECS v1.2 wire format",
-    subtitle: "Frames, Noise messages, control payloads, credentials, CRLs and pairing URIs.",
+    title: `PECS v${V} wire format`,
+    subtitle: "Frames, Noise messages, control payloads, credentials, CRLs and pairing URIs — unchanged from v1.2 on the wire.",
     readTime: "13 min",
-    updated: "2026-12-06",
+    updated: "2026-12-07",
     blocks: [
       {
         type: "p",
@@ -756,9 +759,9 @@ link_uart_start(&router);               /* u16-LE length + frame */`,
     number: "08",
     group: "security",
     title: "Security model and storage",
-    subtitle: "Trust anchors, startup gates, revocation, entropy and the honest hardware boundary.",
+    subtitle: "Trust anchors, startup gates, revocation, entropy, the v1.2.1 closures and the honest hardware boundary.",
     readTime: "14 min",
-    updated: "2026-12-06",
+    updated: "2026-12-07",
     blocks: [
       {
         type: "p",
@@ -870,7 +873,7 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       { type: "h2", text: "Revocation semantics" },
       {
         type: "p",
-        text: "A CRL is a signed, epoch-stamped list of `(subject, serial)` pairs. `popopx_crl_store` reads the persisted epoch first and rejects the update unless the new epoch is strictly greater; the list and the epoch live under separate storage keys (`PECS_STORE_KEY_CRL`, `PECS_STORE_KEY_CRL_EPOCH`), so a replayed old list cannot resurrect a revoked credential after a reboot — provided the storage itself survives.",
+        text: "A CRL is a signed, epoch-stamped list of `(subject, serial)` pairs. Persistence uses two slots and a commit marker: `popopx_crl_store` erases the inactive slot among `crl_a` / `crl_b`, writes the new list there, then writes `crl_commit`. The update is rejected unless the new epoch is strictly greater (`POPOPX_ERR_VERSION`). A torn slot or marker is reported as `POPOPX_ERR_CORRUPT` and never half-installed. On first boot after upgrading, the one-time migration imports the v1.1 `crl` / `crl_epoch` keys and `popopx_crl_store_clear()` removes every slot and the marker.",
       },
       {
         type: "table",
@@ -880,9 +883,9 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ["`fail_closed = 0`", "Missing or stale CRL returns `valid = 0`; application decides"],
           ["`crl_max_age_s = 0`", "Local staleness gate disabled; signature and anchor still enforced"],
           ["`now_s = 0`", "Time policy disabled for targets without a trusted clock; signature and anchor still enforced"],
-          ["Corrupt persisted list (`POPOPX_ERR_CORRUPT`)", "Treated as absent: fail-open degrades, fail-closed refuses"],
+          ["Corrupt persisted list (`POPOPX_ERR_CORRUPT`)", "A torn `crl_a` / `crl_b` slot or `crl_commit` marker is treated as absent: fail-open degrades, fail-closed refuses"],
           ["Storage backend failure (`POPOPX_ERR_IO`)", "Fatal in both modes — a broken bus is not a policy question"],
-          ["Persisted list older than the persisted epoch (rollback)", "`popopx_crl_store` rejects with `POPOPX_ERR_VERSION`; at load, fail-closed refuses to start and fail-open leaves `valid = 0`"],
+          ["Persisted list older than the committed epoch (rollback)", "`popopx_crl_store` rejects with `POPOPX_ERR_VERSION`; at load, fail-closed refuses to start and fail-open leaves `valid = 0`"],
         ],
       },
       {
@@ -892,6 +895,26 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       {
         type: "p",
         text: "`popopx_init` loads the persisted list and exposes it as `h.crl` / `h.crl_valid`. Revocation is enforced inside `popopx_authorization_check()`: the same gate the peer handshake uses verifies signature, anchor, subject binding, capabilities and CRL containment, and returns `POPOPX_ERR_AUTH` for a matching `(subject, serial)` entry — serial 0 revokes every serial of that subject. With no verified list, `fail_closed = 1` returns `POPOPX_ERR_NOTFOUND` instead of authorizing unchecked. Applications can still call `popopx_crl_contains()` directly for their own display logic, but they no longer have to remember a separate lookup step.",
+      },
+      { type: "h2", text: "v1.2.1 closures" },
+      {
+        type: "p",
+        text: "An adversarial review of v1.2.0 produced six closures. No wire format changed — v1.2 bytes still decode — but state, storage and verification became stricter. Chapter 09 walks each closure; the summary is:",
+      },
+      {
+        type: "list",
+        items: [
+          "**Pairing replay persistence:** accepted offers land in a 4-slot CRC-protected ring under `PECS_STORE_KEY_PAIR_USED` before pairing reports success; a failed write fails the pairing, and `popopx_pair_used_reset()` clears the ring.",
+          "**Identity-provider ABI 2:** `public_key`, `sign` and an X25519 `dh` hook let a secure element run the Noise static step; the provider proof is self-verified and bound with `POPOPX_ERR_BINDING`, and all-zero DH output is rejected.",
+          "**CRL two-slot atomicity:** `crl_a` / `crl_b` plus `crl_commit`, strictly newer epochs, torn data as `POPOPX_ERR_CORRUPT`, and a one-time migration of the v1.1 keys.",
+          "**Authorization chain gate:** `popopx_authorization_check_chain()` re-verifies every delegation link against the anchor and checks the CRL per link at decision time; refusals count in `authz_denied`. The depth-1 `popopx_authorization_check()` remains the fast path.",
+          "**Signed v2 route adverts:** `POPOPX-PECS-ADVERT-v2` with issuer pinning, 8 adverts per 1000 ms per link, 90 s route aging and the `adverts_rate_limited` / `sig_rejected` / `trusted` / `routes_expired` counters.",
+          "**Concurrency contract and size tiers:** one owner thread per handle, SPSC RX ring fed by the transport, ISRs kept out of the API, schema-2 size tiers and fault-injection tests.",
+        ],
+      },
+      {
+        type: "p",
+        text: "Upgrading from v1.2.0 is a drop-in source change: recompile and run the storage migration once. Downgrading afterwards leaves `pair_used` and the CRL slots unread by v1.2.0, so re-provision rather than roll back.",
       },
       { type: "h2", text: "Replay and relay behavior" },
       {
@@ -912,6 +935,10 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           ["Stalled handshake or bind", "Deadline tick poisons the session", "Key material does not stay open for a peer that went quiet"],
           ["Rekey straggler", "Old-key frames capped at 16 per direction", "Frames beyond the tombstone window are dropped"],
           ["Forged signer identity", "`popopx_init` constant-time signer/identity binding (`POPOPX_ERR_BINDING`)", "A swapped adapter is rejected before it can sign anything"],
+          ["Replayed pairing offer across reboot", "4-slot CRC-protected `pair_used` ring written before success; `popopx_pair_used_reset()` clears it", "An offer accepted once cannot be re-consumed; the app controls the reset"],
+          ["Forged route advert", "`POPOPX-PECS-ADVERT-v2` issuer pinning + signature; rate-limited and aged out", "A relay can still choose not to advertise"],
+          ["Delegation chain downgrade", "`popopx_authorization_check_chain()` re-verifies each link and the CRL per link", "Depth beyond `PECS_MAX_CHAIN` is rejected, not truncated"],
+          ["Cross-thread API use", "Documented single-owner contract; SPSC RX ring; ISRs keep out of the API", "The contract is not machine-enforced; keep it in review"],
           ["Uptime presented as wall clock", "Only `POPOPX_TIME_RTC` / `POPOPX_TIME_TRUSTED` feed validity checks", "A lying RTC still lies; treat wall time as untrusted input"],
         ],
       },
@@ -1043,13 +1070,13 @@ static int board_identity_load(void *ctx, popopx_identity *id)
     number: "06",
     group: "tools",
     title: "Benchmarks and platform notes",
-    subtitle: "Measured host numbers, v1.0 code sizes, and what to re-measure on your board.",
+    subtitle: "Measured host numbers, CI size tiers for the v1.2.1 examples, and what to re-measure on your board.",
     readTime: "9 min",
-    updated: "2026-12-06",
+    updated: "2026-12-07",
     blocks: [
       {
         type: "p",
-        text: "Every number on this page is either measured on the repository’s crypto core or explicitly marked as not measured. There are no target latency claims for v1.2 on MCUs, because the ARM cross-compiler was not available in the measurement environment.",
+        text: "Every number on this page is either measured in the repository’s CI or on its crypto core, or explicitly marked as not measured. There are no target latency claims for v1.2.1 on MCUs — the ARM cross-compiler was not available in the measurement environment, so latency stays a target-board exercise.",
       },
       { type: "h2", text: "Host measurements" },
       {
@@ -1080,6 +1107,26 @@ static int board_identity_load(void *ctx, popopx_identity *id)
         tone: "warn",
         title: "These are v1.0 code sizes",
         text: "The v1.1 tree added credential, CRL, pairing and storage modules, and v1.2 adds session deadlines, rekey, multi-publisher OTA and route adverts, so expect the core figure to grow. The router number includes its 8 KiB RX ring; subtract it when comparing against a build that overrides `PECS_RX_QUEUE_BYTES`. Re-measure with your compiler and flags before quoting a datasheet number.",
+      },
+      { type: "h2", text: "CI size-tier budgets for the example firmware" },
+      {
+        type: "p",
+        text: `Schema 2 orients the checked-in examples on three tiers: minimal (the example with optional features trimmed), recommended (the CI budget, measured + 3% headroom) and full (a hard ceiling at +10%). Values below are from CI run ${SDK_MANIFEST.ci.budget_run} at SDK commit \`${SDK_MANIFEST.ci.measured_sdk_commit}\`, with a coverage floor of ${SDK_MANIFEST.ci.coverage_floor_pct}%. They bound the example firmware including its OS and runtime — not a per-feature promise.`,
+      },
+      {
+        type: "table",
+        head: ["Board", "Toolchain", "Minimal flash / RAM", "Recommended flash / RAM", "Full flash / RAM"],
+        rows: Object.values(SDK_MANIFEST.budgets.boards).map((board) => [
+          board.label,
+          board.toolchain,
+          `${formatKiB(board.minimal.flash)} / ${formatKiB(board.minimal.ram)} KiB`,
+          `${formatKiB(board.recommended.flash)} / ${formatKiB(board.recommended.ram)} KiB`,
+          `${formatKiB(board.full.flash)} / ${formatKiB(board.full.ram)} KiB`,
+        ]),
+      },
+      {
+        type: "p",
+        text: "The POSIX build also runs in CI but is not budget-gated by flash tiers, because host binaries carry different toolchain overhead. When you integrate, compare against your own link map rather than these numbers.",
       },
       {
         type: "p",
@@ -1125,7 +1172,7 @@ printf("handshake avg: %.3f ms\\n", (double)(t1 - t0) / N / 1000.0);`,
       },
       {
         type: "p",
-        text: "For MCU latency, the only honest answer in v1.2 is “measure on target.” The host figures describe the crypto core, not an STM32H5 or an nRF52840. Flash wait states, instruction cache, hardware RNG latency and the link stack dominate once the core leaves a desktop CPU.",
+        text: `For MCU latency, the only honest answer in v${V} is “measure on target.” The host figures describe the crypto core, not an STM32H5 or an nRF52840. Flash wait states, instruction cache, hardware RNG latency and the link stack dominate once the core leaves a desktop CPU.`,
       },
       {
         type: "callout",
@@ -1330,13 +1377,13 @@ void popopx_pal_set(const popopx_pal *pal);`,
     number: "07",
     group: "conformance",
     title: "Conformance: errors, caps and frozen sizes",
-    subtitle: "The tables a port and a product must satisfy before claiming PECS v1.2.",
+    subtitle: `The tables a port and a product must satisfy before claiming PECS v${V}.`,
     readTime: "5 min",
     updated: "2026-12-07",
     blocks: [
       {
         type: "p",
-        text: "PECS conformance is deliberately mechanical: every function returns one of nineteen status codes, capability bits are a fixed four-bit mask, and the wire sizes are frozen by `static_assert`. If a build disagrees with any table here, it is not PECS v1.2.",
+        text: `PECS conformance is deliberately mechanical: every function returns one of nineteen status codes, capability bits are a fixed four-bit mask, and the wire sizes are frozen by \`static_assert\`. If a build disagrees with any table here, it is not PECS v${V}.`,
       },
       { type: "h2", text: "Status codes" },
       {
@@ -1396,6 +1443,8 @@ void popopx_pal_set(const popopx_pal *pal);`,
           ["Credential maximum", "193 B", "`static_assert(PECS_CRED_MAX_SIZE == 193)`"],
           ["Pairing offer", "121 B", "0xB8 self-signed offer parser"],
           ["CRL maximum (16 entries)", "760 B", "56 B header + 16 × 40 B + 64 B signature"],
+          ["CRL persisted slot (with CRC)", "776 B", "two slots `crl_a` / `crl_b` plus `crl_commit`"],
+          ["Pairing replay ring", "4 slots", "`PECS_STORE_KEY_PAIR_USED`, CRC-protected"],
           ["Default whole frame", "1024 B", "`PECS_MAX_FRAME_SIZE`"],
           ["Default max plaintext", "966 B", "1024 − 34 header − 16 tag − 8 topic allowance"],
         ],
@@ -1418,6 +1467,115 @@ void popopx_pal_set(const popopx_pal *pal);`,
         tone: "warn",
         title: "What conformance does not mean",
         text: "Passing these gates does not certify your radio stack, your key storage or your product security. It proves the PECS bytes and state machine are implemented as specified — nothing more.",
+      },
+    ],
+  },
+  {
+    id: "security-closure",
+    number: "09",
+    group: "security",
+    title: "v1.2.1 security closure",
+    subtitle: "Six closures from the adversarial review of v1.2.0 — same wire format, stricter state.",
+    readTime: "8 min",
+    updated: "2026-12-07",
+    blocks: [
+      {
+        type: "p",
+        text: "v1.2.1 is a security-closure release, not a protocol revision. Every v1.2 frame, handshake, credential, CRL and pairing format is unchanged byte for byte; what changed is the state the SDK is willing to keep, the ordering it enforces on durable writes, and the evidence it demands before accepting a route or a delegation link. This chapter records each closure with its failure mode and the knob that resets it.",
+      },
+      {
+        type: "callout",
+        tone: "success",
+        title: "Compatibility statement",
+        text: "A v1.2.0 peer interoperates with a v1.2.1 peer: the wire is frozen. The additions are local — storage slots, provider hooks, counters and gates — so mixed fleets upgrade node by node.",
+      },
+      { type: "h2", text: "1 · Pairing replay persistence" },
+      {
+        type: "p",
+        text: "Before v1.2.1 an accepted pairing offer was only remembered in RAM, so a reboot re-opened the same 121-byte offer to replay. The closure records each accepted offer in a 4-slot, CRC-protected ring under `PECS_STORE_KEY_PAIR_USED` before pairing reports success. If the write fails, the pairing fails — the node never acknowledges a pairing it cannot remember. `popopx_pair_used_reset()` is the only supported way to clear the ring, and calling it is an explicit application decision, for example a factory reset.",
+      },
+      {
+        type: "list",
+        items: [
+          "Write-before-accept: the durable record precedes the success return, never the other way round.",
+          "CRC per slot: a torn write is detected at load and treated as an unused slot only when the full slot fails integrity checks as absent — not silently accepted.",
+          "Four slots bound the window: the ring is sized for realistic re-pairing cadence, not for long-term audit.",
+        ],
+      },
+      { type: "h2", text: "2 · Identity-provider ABI 2" },
+      {
+        type: "p",
+        text: "The v1.2 identity provider could load a key and sign, but it could not perform the X25519 half of the Noise static step, so a secure element could not hold the Noise static key. ABI 2 (`POPOPX_IDENTITY_PROVIDER_ABI` = 2) adds `public_key`, `sign` and a `dh` hook that computes X25519 and rejects an all-zero shared secret as an invalid key, not a usable one. `popopx_session_init_provider()` runs the handshake against the provider, and `popopx_identity_provider_software()` keeps the reference implementation for boards without an element.",
+      },
+      {
+        type: "list",
+        items: [
+          "The provider proof (a signature over the session context) is self-verified before use; a mismatch surfaces as `POPOPX_ERR_BINDING`.",
+          "An all-zero DH output is rejected before key derivation, mirroring `popopx_random`'s all-zero rule.",
+          "ABI 2 is additive: existing software providers compile through `popopx_identity_provider_software()`.",
+        ],
+      },
+      { type: "h2", text: "3 · CRL two-slot atomicity" },
+      {
+        type: "p",
+        text: "The v1.1 scheme kept the list and its epoch under two unrelated keys, so power loss between the two writes could leave a newer list with an older epoch, or the reverse. v1.2.1 stores two complete slots, `crl_a` and `crl_b`, and commits with a `crl_commit` marker: erase the inactive slot, write the new list (CRC protected, capped at 776 bytes), then write the marker. Load only trusts a slot named by the marker and only if its CRC passes.",
+      },
+      {
+        type: "list",
+        items: [
+          "Strictly newer epochs: a stale list or a rollback is `POPOPX_ERR_VERSION`, never a silent reuse.",
+          "A torn slot or marker is `POPOPX_ERR_CORRUPT`; fail-closed refuses to authorize, fail-open reports `valid = 0`.",
+          "One-time migration imports the v1.1 `crl` / `crl_epoch` pair on first load after upgrade.",
+          "`popopx_crl_store_clear()` removes both slots and the marker for decommissioning and tests.",
+        ],
+      },
+      { type: "h2", text: "4 · Authorization chain gate" },
+      {
+        type: "p",
+        text: "Delegated credentials form a chain up to `PECS_MAX_CHAIN` (4) links. v1.2.0 verified the leaf and trusted the path that produced it. `popopx_authorization_check_chain()` re-verifies every link against the pinned anchor at decision time and consults the CRL per link, so a revoked intermediate cannot keep authorizing a leaf. The depth-1 `popopx_authorization_check()` stays as the fast path for the common case; it is now defined as the chain function with one link.",
+      },
+      {
+        type: "p",
+        text: "Refusals are observable: every failed decision other than `POPOPX_ERR_ARG` increments `authz_denied`, so a product can alarm on repeated denials instead of hoping a log line was noticed.",
+      },
+      { type: "h2", text: "5 · Signed v2 route adverts" },
+      {
+        type: "p",
+        text: "Route adverts tell neighbours which destinations are reachable through a node. In v1.2.0 an advert was plain data a relay could forge. v1.2.1 signs them as `POPOPX-PECS-ADVERT-v2` and pins the expected issuer, so a frame from an unpinned signer is rejected and counted in `sig_rejected`. Rate limiting allows 8 adverts per 1000 ms per link (`adverts_rate_limited`), routes age out after 90 s (`routes_expired`), and accepted adverts count as `trusted`.",
+      },
+      {
+        type: "table",
+        head: ["Counter", "Meaning"],
+        rows: [
+          ["`adverts_rate_limited`", "Adverts dropped by the per-link rate limit"],
+          ["`sig_rejected`", "Adverts whose signature or issuer pin failed"],
+          ["`trusted`", "Adverts accepted and installed into the route table"],
+          ["`routes_expired`", "Routes removed after 90 s without a fresh advert"],
+        ],
+      },
+      { type: "h2", text: "6 · Concurrency contract, size tiers and fault injection" },
+      {
+        type: "p",
+        text: "The concurrency contract is now part of the interface: one owner thread calls the handle, the transport feeds the single-producer/single-consumer RX ring, and ISRs stay outside the API. `DROP_OLDEST` is documented as single-threaded only. Size budgets moved to schema 2 — minimal (+1% warn), recommended (+3% gate) and full (+10% cap) — and the CI suite gained fault-injection tests against storage failures, torn slots and rate limits, with an 88% coverage floor.",
+      },
+      { type: "h2", text: "Verifying the upgrade on your hardware" },
+      {
+        type: "list",
+        ordered: true,
+        items: [
+          "Recompile against the v1.2.1 headers and run the host suite on the exact revision you ship.",
+          "Pair once, power-cycle, and replay the same offer: it must be rejected and remain rejected after another reboot.",
+          "Interrupt a `popopx_crl_store` write in a test build and confirm `POPOPX_ERR_CORRUPT` rather than a half-installed list.",
+          "Revoke an intermediate credential in a chain and confirm the leaf stops authorizing offline.",
+          "Point a test relay at a wrong-signing advert and confirm `sig_rejected` increments and the route never appears.",
+          "Feed the RX ring from a simulated ISR context and confirm the API is never entered from interrupt.",
+        ],
+      },
+      {
+        type: "callout",
+        tone: "info",
+        title: "Where the details live",
+        text: "The security chapter covers trust anchors, clocks, entropy and revocation policy; this chapter is the change log with failure modes. Both are versioned with the SDK, and the wire chapter remains the byte-level reference.",
       },
     ],
   },
