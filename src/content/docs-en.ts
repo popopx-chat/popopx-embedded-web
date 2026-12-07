@@ -858,14 +858,14 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       {
         type: "callout",
         tone: "warn",
-        title: "The seed must enter RAM for Noise",
-        text: "Noise derives the X25519 static key from the Ed25519 seed, so the 32-byte seed is present in RAM during a handshake. A secure element can protect the key at rest, gate access with a PIN or attestation, and keep signing keys off the main core. It cannot make the Noise handshake work with the seed never leaving the chip.",
+        title: "The Noise static-key boundary",
+        text: "With the software identity provider, Noise derives the X25519 static key from the Ed25519 seed, so the 32-byte seed is present in RAM during a handshake. With identity-provider ABI 2, the element exposes `public_key`, `sign` and a `dh` hook instead: the `es`/`se` steps call `dh(peer_pub)`, the base point `{9}` yields the Montgomery public key that matches the static scalar, and the scalar never leaves the element. The provider proof is self-verified and bound with `POPOPX_ERR_BINDING`; an all-zero DH output is `POPOPX_ERR_CRYPTO`. A software-provider handle still copies the identity into RAM on load, so protect that RAM with read-out protection or an MPU.",
       },
       {
         type: "list",
         items: [
           "Use `popopx_signer` for owner-side credential and CRL signing when the key lives in hardware; the SDK checks its public key against the identity in constant time before signing.",
-          "Use `popopx_identity_provider` when identity and signer share a secure element; one call loads both and applies the same binding check.",
+          "Use `popopx_identity_provider` ABI 2 when the element owns the whole identity: `public_key`, `sign` and `dh` keep the static scalar off the host, and `popopx_init()` validates `abi_version == 2` and the binding.",
           "Use `popopx_wipe` on seed copies after derivation.",
           "Do not log seeds, private keys or full credential buffers.",
           "On MCUs without a secure element, at-rest protection is a board decision; flash read-out protection is not a substitute for a secure element.",
@@ -896,6 +896,34 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       {
         type: "p",
         text: "`popopx_init` loads the persisted list and exposes it as `h.crl` / `h.crl_valid`. Revocation is enforced inside `popopx_authorization_check()`: the same gate the peer handshake uses verifies signature, anchor, subject binding, capabilities and CRL containment, and returns `POPOPX_ERR_AUTH` for a matching `(subject, serial)` entry — serial 0 revokes every serial of that subject. With no verified list, `fail_closed = 1` returns `POPOPX_ERR_NOTFOUND` instead of authorizing unchecked. Applications can still call `popopx_crl_contains()` directly for their own display logic, but they no longer have to remember a separate lookup step.",
+      },
+      { type: "h2", text: "CRC-32 is a corruption detector, not a MAC" },
+      {
+        type: "p",
+        text: "Persisted protocol records — the CRL slots and commit marker, the `pair_used` replay ring — carry a CRC-32. That check detects torn or accidental writes across a power cut or flash fault, so a half-written slot fails closed as `POPOPX_ERR_CORRUPT` instead of being trusted. It is unkeyed: anyone who can rewrite storage can recompute it, and a valid CRC proves nothing about authenticity. Do not use a passing CRC as a tamper check anywhere above the storage adapter.",
+      },
+      { type: "p", text: "The trust split is deliberate:" },
+      {
+        type: "list",
+        items: [
+          "**Authenticity and tamper-evidence** — Ed25519 signatures: CRL lists are re-verified against the pinned anchor on every load, pairing offers are self-signed, credentials and OTA envelopes are issuer-signed. On the wire the same role is played by the Noise/AEAD layer.",
+          "**Anti-rollback** — the strictly monotonic, persisted `epoch` compared against the commit marker, never the CRC.",
+          "**Trusted storage boundary** — both mechanisms assume the storage backend itself is not attacker-writable. An adversary who can replace the commit marker *and* both slots with an older consistent set defeats the epoch check; there is no secure counter in this design. Read-protect the partition, or keep the state in a secure element, when that class matters.",
+        ],
+      },
+      { type: "h2", text: "Offline operation and revocation" },
+      {
+        type: "p",
+        text: "PECS is built for devices that may never be online, so revocation has explicit boundaries:",
+      },
+      {
+        type: "list",
+        items: [
+          "**No live revocation feed.** A device learns about a revocation only when it receives a newer signed CRL. Producing, scheduling and delivering that list — over the air, at provisioning time, or in a management frame — is application work; no distribution protocol ships in this tree.",
+          "**Until the next list arrives**, enforcement is bounded by what the device holds: the last verified list, the local `max_age_s` staleness gate, and the validity windows inside credentials.",
+          "**No-RTC devices** have no freshness enforcement: `now_s == 0` disables the `issued_at`/`ttl_s`/`max_age_s` checks, while the anchor and the Ed25519 signature remain mandatory. A windowed credential presented to a handle without a wall clock is denied `POPOPX_ERR_TIME` rather than trusted indefinitely.",
+          "**Fleet policy**: `fail_closed = 1` refuses to start without a valid list (a fleet-lockdown posture); `fail_closed = 0` keeps working offline with the last-known state. Revoking a fully offline device is therefore not immediate — pair time-critical bans with operational controls, and remember that a serial-0 CRL entry revokes every credential of that subject as soon as the device sees the list.",
+        ],
       },
       { type: "h2", text: "v1.2.1 closures" },
       {
@@ -950,7 +978,11 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           "No remote attestation: the protocol authenticates keys, not firmware measurements.",
           "No over-the-air update channel: `pecs_ota.h` verifies signed PXFW envelopes, but moving bytes and switching boot slots is product work.",
           "No anonymity: source and destination IDs are visible to relays.",
+          "No traffic padding or shaping: a network observer sees node ids, frame types, sizes and timing.",
           "No denial-of-service protection at the radio or IP layer.",
+          "Endpoint compromise is out of scope: if the seed is extracted, the identity is compromised; use read-protected storage or a secure element.",
+          "Physical Wi-Fi provisioning: signed bundles do not hide secrets; Wi-Fi PSKs are delivered inside an encrypted session instead.",
+          "No forward secrecy across device compromise: session keys are ephemeral per handshake, but a stolen long-term seed allows impersonation in new sessions.",
           "No side-channel-hardened crypto beyond the chosen primitives and compiler output; evaluate your threat model.",
         ],
       },

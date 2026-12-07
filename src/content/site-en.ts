@@ -1,5 +1,6 @@
 import type { DocsCopy, SiteContent } from "./types";
 import { SDK_MANIFEST as SDK, formatKiB } from "./generated/sdk-manifest";
+import ECOSYSTEM_STATUS from "./ecosystem-status.json";
 
 type SiteWithoutChapters = Omit<SiteContent, "docs"> & {
   docs: Omit<DocsCopy, "chapters">;
@@ -200,7 +201,7 @@ export const siteEn: SiteWithoutChapters = {
     transportEyebrow: "TRANSPORT STATUS",
     transportTitle: "What ships as code, what is a contract.",
     transportLead:
-      "Reference implementations are built in CI. Adapter contracts are documented — you write the radio or socket layer. The table draws that line explicitly.",
+      "The SDK's transport matrix defines what ships as code and what stays an adapter contract. Every row carries its upstream evidence paths; the status legend quotes the SDK's own vocabulary.",
     transportColumns: { transport: "Transport", status: "Status", note: "What actually ships" },
     transportFootnote:
       "A transport is one whole-frame send() hook; ingress returns through popopx_transport_receive(). The SDK never opens a socket or a radio itself, and no layer promises NAT traversal.",
@@ -863,6 +864,9 @@ export const siteEn: SiteWithoutChapters = {
     releaseLead:
       "An adversarial review of v1.2.0 produced six closures. Every wire format is unchanged; only state, storage and verification got stricter.",
     releaseUnchanged: "Wire format unchanged · v1.2 bytes still decode",
+    releaseVerifiedLabel: "Manifest verified",
+    releaseSourceLabel: "SDK source",
+    releaseHashLabel: "SHA-256",
     releaseHighlightsLabel: "What changed",
     budgetLabel: "WIRE ENVELOPE",
     envelopeTitle: "Default frame and handshake sizes",
@@ -1793,18 +1797,45 @@ I (356) PECS: [PECS] message on lamp: on`,
       },
       copy: "Copy",
       disclosureTitle: "What is real in this tab",
-      disclosedReal: [
-        "Ed25519 keys, signatures and verification via Web Crypto",
-        "The 121-byte 0xB8 offer, PC credential layout, capability bits and validity window",
-        "RFC 8785 canonical JSON for POPOPX_AUTHORIZATION, a signed PR CRL and strict epoch checks",
-        "Tamper, expiry and revocation rejections on the MCU side",
+      disclosureGroups: [
+        {
+          id: "crypto",
+          title: "Real · cryptography",
+          items: [
+            "Ed25519 key generation, signing and verification through Web Crypto",
+            "RFC 8785 canonical JSON for POPOPX_AUTHORIZATION, plus a signed PR CRL with strict epoch checks",
+            "Tamper, expiry and revoked-credential decisions computed from the signed records",
+          ],
+        },
+        {
+          id: "wire",
+          title: "Real · PECS wire bytes",
+          items: [
+            "The 121-byte 0xB8 offer and its self-signature",
+            "PC credential layout: 97-byte header + label + 64-byte signature (161–193 bytes)",
+            "Capability bits and validity window encoded exactly as the SDK decodes them",
+          ],
+        },
+        {
+          id: "simulated",
+          title: "Simulated environment",
+          items: [
+            "The phone camera, the BLE/UART link and OTA delivery",
+            "MCU timing, storage durability, reboot behavior and the runtime that would enforce the decisions",
+            "The POPOPX Chat wallet UI; the owner key is generated in this browser tab",
+          ],
+        },
+        {
+          id: "boundary",
+          title: "Not exercised in this tab",
+          items: [
+            "Noise XX handshakes, session keys and the encrypted D2D frame path",
+            "Secure-element key isolation (signer vtable / identity-provider ABI 2)",
+            "CRL two-slot persistence and power-loss recovery",
+          ],
+        },
       ],
-      disclosedSimulated: [
-        "The phone camera, the BLE/UART link and OTA delivery",
-        "MCU timing, storage durability and reboot behavior",
-        "The POPOPX Chat wallet UI; the owner key is generated in this browser tab",
-      ],
-      note: "POPOPX_AUTHORIZATION is the wallet-side canonical JSON record used in this walkthrough. On the PECS wire the same owner key also signs the binary PC credential and the PR CRL; the docs explain both artifact layers. Ed25519 operations are real Web Crypto; the camera, BLE/UART link, OTA delivery, MCU storage and reboot behavior are simulated.",
+      note: "POPOPX_AUTHORIZATION is the wallet-side canonical JSON record used in this walkthrough. On the PECS wire the same owner key also signs the binary PC credential and the PR CRL; the docs explain both artifact layers. Ed25519 operations are real Web Crypto; the camera, BLE/UART link, OTA delivery, MCU storage and reboot behavior are simulated. Noise session establishment, secure-element isolation and CRL persistence are documented but not exercised in this tab.",
       unsupported:
         "This browser does not expose Ed25519 through Web Crypto. Try a current Chrome, Edge, Firefox or Safari.",
     },
@@ -1847,7 +1878,7 @@ I (356) PECS: [PECS] message on lamp: on`,
     chapterLabel: "CHAPTER",
     tocEmpty: "This chapter has no sections.",
     mobileSelect: "Choose a chapter",
-    note: `Docs describe PECS v${V} / SDK ${V} (commit ${SDK.sdk.commit}). Wire sizes are enforced by static_assert; five board targets and POSIX are built in CI (size tiers: run ${SDK.ci.budget_run}, coverage floor ${SDK.ci.coverage_floor_pct}%).`,
+    note: `Docs describe PECS v${V} / SDK ${V} (commit ${SDK.sdk.commit}; source ${ECOSYSTEM_STATUS.sdk.source_commit.slice(0, 7)}, manifest ${ECOSYSTEM_STATUS.sdk.manifest_sha256.slice(0, 12)}…, verified ${ECOSYSTEM_STATUS.sdk.verified}). Wire sizes are enforced by static_assert; five board targets and POSIX are built in CI (size tiers: run ${SDK.ci.budget_run}, coverage floor ${SDK.ci.coverage_floor_pct}%).`,
   },
   footer: {
     tagline:

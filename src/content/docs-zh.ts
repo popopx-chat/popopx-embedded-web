@@ -858,14 +858,14 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       {
         type: "callout",
         tone: "warn",
-        title: "Noise 需要种子进入 RAM",
-        text: "Noise 从 Ed25519 种子派生 X25519 静态密钥，因此握手期间 32 字节种子会出现在 RAM 中。安全元件可以保护静态密钥、用 PIN 或证明限制访问，并让签名密钥不进入主核；但它无法让种子永不离开芯片地完成 Noise 握手。",
+        title: "Noise 静态密钥的边界",
+        text: "使用软件身份提供者时，Noise 从 Ed25519 种子派生 X25519 静态密钥，因此握手期间 32 字节种子会出现在 RAM 中。使用身份提供者 ABI 2 时，安全元件改为暴露 `public_key`、`sign` 与 `dh` 钩子：`es`/`se` 步骤调用 `dh(peer_pub)`，以基点 `{9}` 调用可取得与静态标量匹配的 Montgomery 公钥，静态标量始终不离开元件。提供者证明自校验并以 `POPOPX_ERR_BINDING` 绑定；全零 DH 输出返回 `POPOPX_ERR_CRYPTO`。软件提供者句柄在加载时仍会把身份复制进 RAM，请用读保护或 MPU 保护这块内存。",
       },
       {
         type: "list",
         items: [
           "当所有者密钥存放在硬件中时，用 `popopx_signer` 签发凭证与 CRL；SDK 在签名前以常数时间把它的公钥与身份比对。",
-          "身份与签名器共用安全元件时，用 `popopx_identity_provider`：一次调用加载两者并执行同样的绑定检查。",
+          "当身份与签名器共用安全元件时，用 `popopx_identity_provider` ABI 2：`public_key`、`sign` 与 `dh` 让静态标量不进入宿主，`popopx_init()` 校验 `abi_version == 2` 与绑定关系。",
           "派生完成后对种子副本调用 `popopx_wipe`。",
           "不要记录种子、私钥或完整凭证缓冲区。",
           "没有安全元件的 MCU 上，静态保护是板级决策；Flash 读保护不能替代安全元件。",
@@ -896,6 +896,34 @@ static int board_identity_load(void *ctx, popopx_identity *id)
       {
         type: "p",
         text: "`popopx_init` 加载已持久化的列表，并通过 `h.crl` / `h.crl_valid` 暴露。撤销在 `popopx_authorization_check()` 内部强制执行：对端握手使用的同一门禁会验证签名、锚、subject 绑定、能力与 CRL 拦截；匹配的 `(subject, serial)` 条目返回 `POPOPX_ERR_AUTH`——serial 0 撤销该 subject 的全部序列号。没有已验证列表时，`fail_closed = 1` 返回 `POPOPX_ERR_NOTFOUND`，而不是未经检查地放行。应用仍可直接调用 `popopx_crl_contains()` 用于自己的展示逻辑，但不再需要记得单独做一次查询。",
+      },
+      { type: "h2", text: "CRC-32 是损坏检测，不是 MAC" },
+      {
+        type: "p",
+        text: "持久化的协议记录——CRL 槽位与提交标记、`pair_used` 重放环——都带 CRC-32。该检查用于发现断电或 Flash 故障造成的撕裂或意外写入，让半写入的槽位以 `POPOPX_ERR_CORRUPT` 失败关闭而不是被信任。它是无密钥的：任何能改写存储的人都可以重新计算 CRC，CRC 校验通过不能证明任何真实性。在存储适配器之上的任何层面，都不要把 CRC 通过当作防篡改依据。",
+      },
+      { type: "p", text: "信任的分工是刻意的：" },
+      {
+        type: "list",
+        items: [
+          "**真实性与防篡改** —— Ed25519 签名：CRL 列表每次加载都对照钉住的信任锚复验，配对 offer 自签名，凭证与 OTA 信封由发行方签名。在链路上，同样的职责由 Noise/AEAD 层承担。",
+          "**防回滚** —— 持久化、严格单调的 `epoch` 与提交标记比对，绝不是 CRC。",
+          "**可信存储边界** —— 两种机制都假定存储后端本身不可被攻击者改写。能把提交标记**与**两个槽一起替换成一套更旧一致集合的对手可以绕过 epoch 检查；本设计没有安全计数器。需要防范这类攻击时，请为分区开启读保护，或把状态放进安全元件。",
+        ],
+      },
+      { type: "h2", text: "离线运行与撤销边界" },
+      {
+        type: "p",
+        text: "PECS 面向可能永远不联网的设备，因此撤销有明确的边界：",
+      },
+      {
+        type: "list",
+        items: [
+          "**没有实时撤销通道。** 设备只有在收到更新的签名 CRL 时才会得知撤销。这份列表的生成、调度与投递——空中、配置时或管理帧——属于应用层工作；本仓库不含任何分发协议。",
+          "**在下一份列表到达之前**，执行力度受设备本地状态约束：最后一次通过校验的列表、本地 `max_age_s` 陈旧门限，以及凭证内的有效期窗口。",
+          "**无 RTC 设备**没有新鲜度执行：`now_s == 0` 会关闭 `issued_at`/`ttl_s`/`max_age_s` 检查，而信任锚与 Ed25519 签名始终强制。没有墙钟的句柄上，带窗口的凭证以 `POPOPX_ERR_TIME` 被拒绝，而不是被无限期信任。",
+          "**整队策略**：`fail_closed = 1` 在没有有效列表时拒绝启动（整队锁定姿态）；`fail_closed = 0` 带着最近已知状态离线继续工作。因此完全离线设备的撤销不是即时的——时效性要求高的封禁请配合运营手段，并记住 serial 为 0 的 CRL 条目会在设备看到列表的瞬间撤销该 subject 的全部凭证。",
+        ],
       },
       { type: "h2", text: "v1.2.1 安全闭环" },
       {
@@ -950,7 +978,11 @@ static int board_identity_load(void *ctx, popopx_identity *id)
           "没有远程证明：协议认证密钥，不认证固件度量。",
           "没有 OTA 通道：`pecs_ota.h` 验证已签名的 PXFW 信封，但搬运字节与切换启动槽是产品工作。",
           "没有匿名性：源与目的 ID 对中继可见。",
+          "没有流量填充或整形：网络观察者可以看到节点 id、帧类型、大小与时序。",
           "没有射频或 IP 层的拒绝服务防护。",
+          "端点被攻破不在范围内：种子一旦被提取，身份即被攻破；请使用读保护存储或安全元件。",
+          "物理 Wi-Fi 配对：签名配置包不隐藏秘密；Wi-Fi PSK 改为在加密会话内部下发。",
+          "跨设备失陷没有前向保密：会话密钥每次握手临时生成，但长期种子被盗后可冒充该设备建立新会话。",
           "除所选原语与编译器产物外，没有额外的侧信道加固；请自行评估威胁模型。",
         ],
       },

@@ -1,0 +1,10 @@
+{
+  "schema": "popopx-ecosystem-status/1",
+  "sdk": {
+    "version": "1.2.1",
+    "release_commit": "28366e4",
+    "source_commit": "75c3ac744514992830eb70dd5a505d3830e241b3",
+    "manifest_sha256": "e6eaebd2f031aad56156b47ca993af99431efc2556977f9092174cfe402cc34c",
+    "verified": "2026-12-07"
+  }
+}

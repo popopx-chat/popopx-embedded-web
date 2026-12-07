@@ -341,6 +341,9 @@ export interface PecsCopy {
   releaseTitle: string;
   releaseLead: string;
   releaseUnchanged: string;
+  releaseVerifiedLabel: string;
+  releaseSourceLabel: string;
+  releaseHashLabel: string;
   releaseHighlightsLabel: string;
   budgetLabel: string;
   envelopeTitle: string;
@@ -466,6 +469,14 @@ export interface DemoChipCopy {
   meta: string;
 }
 
+export type DisclosureGroupId = "crypto" | "wire" | "simulated" | "boundary";
+
+export interface DisclosureGroupCopy {
+  id: DisclosureGroupId;
+  title: string;
+  items: string[];
+}
+
 export interface ProvisioningCopy {
   badge: string;
   title: string;
@@ -556,8 +567,7 @@ export interface ProvisioningCopy {
   copy: string;
   note: string;
   disclosureTitle: string;
-  disclosedReal: string[];
-  disclosedSimulated: string[];
+  disclosureGroups: DisclosureGroupCopy[];
   unsupported: string;
 }
 

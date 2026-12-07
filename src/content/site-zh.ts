@@ -1,5 +1,6 @@
 import type { DocsCopy, SiteContent } from "./types";
 import { SDK_MANIFEST as SDK, formatKiB } from "./generated/sdk-manifest";
+import ECOSYSTEM_STATUS from "./ecosystem-status.json";
 
 type SiteWithoutChapters = Omit<SiteContent, "docs"> & {
   docs: Omit<DocsCopy, "chapters">;
@@ -200,7 +201,7 @@ export const siteZh: SiteWithoutChapters = {
     transportEyebrow: "传输状态",
     transportTitle: "哪些是随仓库交付的代码，哪些只是契约。",
     transportLead:
-      "参考实现由 CI 构建。适配器契约只有文档——无线或套接字层由你实现。下表把这条界线画清楚。",
+      "SDK 的传输矩阵定义哪些是随仓库交付的代码、哪些仍是适配器契约。每一行都带有上游证据路径；状态图例直接引用 SDK 的英文原文。",
     transportColumns: { transport: "传输", status: "状态", note: "实际交付内容" },
     transportFootnote:
       "传输就是一个整帧 send() 钩子；入口数据通过 popopx_transport_receive() 送回。SDK 自身从不打开套接字或无线电，也不承诺 NAT 穿透。",
@@ -861,6 +862,9 @@ export const siteZh: SiteWithoutChapters = {
     releaseLead:
       "对 v1.2.0 的对抗性审查产生六项闭环。所有线格式保持不变；变严格的只有状态、存储与验证。",
     releaseUnchanged: "线格式不变 · v1.2 的字节仍可解码",
+    releaseVerifiedLabel: "清单核验",
+    releaseSourceLabel: "SDK 来源",
+    releaseHashLabel: "SHA-256",
     releaseHighlightsLabel: "变更内容",
     budgetLabel: "线格式包络",
     envelopeTitle: "默认帧与握手尺寸",
@@ -1776,18 +1780,45 @@ I (356) PECS: [PECS] message on lamp: on`,
       },
       copy: "复制",
       disclosureTitle: "这个标签页里哪些是真实的",
-      disclosedReal: [
-        "通过 Web Crypto 执行的 Ed25519 密钥、签名与验签",
-        "121 字节 0xB8 邀约、PC 凭据布局、能力位与有效期",
-        "POPOPX_AUTHORIZATION 的 RFC 8785 规范化 JSON、签名 PR CRL 与严格的纪元校验",
-        "MCU 侧的篡改、过期与吊销拒绝",
+      disclosureGroups: [
+        {
+          id: "crypto",
+          title: "真实 · 密码学",
+          items: [
+            "通过 Web Crypto 执行的 Ed25519 密钥生成、签名与验签",
+            "POPOPX_AUTHORIZATION 的 RFC 8785 规范化 JSON，以及带严格纪元校验的签名 PR CRL",
+            "基于已签名记录计算的篡改、过期与吊销判定",
+          ],
+        },
+        {
+          id: "wire",
+          title: "真实 · PECS 线格式字节",
+          items: [
+            "121 字节 0xB8 邀约及其自签名",
+            "PC 凭据布局：97 字节头 + 标签 + 64 字节签名（161–193 字节）",
+            "与 SDK 解码完全一致的能力位与有效期编码",
+          ],
+        },
+        {
+          id: "simulated",
+          title: "模拟环境",
+          items: [
+            "手机摄像头、BLE/UART 链路与 OTA 下发",
+            "MCU 时序、存储持久性、重启行为，以及真正执行判定的运行时",
+            "POPOPX Chat 钱包界面；机主密钥在本浏览器标签页内生成",
+          ],
+        },
+        {
+          id: "boundary",
+          title: "本标签页未演练",
+          items: [
+            "Noise XX 握手、会话密钥与加密 D2D 帧路径",
+            "安全元件密钥隔离（签名器 vtable / 身份提供者 ABI 2）",
+            "CRL 双槽持久化与掉电恢复",
+          ],
+        },
       ],
-      disclosedSimulated: [
-        "手机摄像头、BLE/UART 链路与 OTA 下发",
-        "MCU 时序、存储持久性与重启行为",
-        "POPOPX Chat 钱包界面；机主密钥在本浏览器标签页内生成",
-      ],
-      note: "POPOPX_AUTHORIZATION 是本演练中钱包侧使用的规范化 JSON 授权记录；在 PECS 线格式上，同一把机主密钥还会签署二进制 PC 凭据与 PR CRL，文档解释这两层产物的区别。Ed25519 运算为真实 Web Crypto；摄像头、BLE/UART 链路、OTA 下发、MCU 存储与重启行为为模拟。",
+      note: "POPOPX_AUTHORIZATION 是本演练中钱包侧使用的规范化 JSON 授权记录；在 PECS 线格式上，同一把机主密钥还会签署二进制 PC 凭据与 PR CRL，文档解释这两层产物的区别。Ed25519 运算为真实 Web Crypto；摄像头、BLE/UART 链路、OTA 下发、MCU 存储与重启行为为模拟。Noise 会话建立、安全元件隔离与 CRL 持久化有文档说明，但本标签页未演练。",
       unsupported:
         "当前浏览器未开放 Web Crypto Ed25519，请使用最新版 Chrome、Edge、Firefox 或 Safari。",
     },
@@ -1830,7 +1861,7 @@ I (356) PECS: [PECS] message on lamp: on`,
     chapterLabel: "章节",
     tocEmpty: "本章没有分节。",
     mobileSelect: "选择章节",
-    note: `文档对应 PECS v${V} / SDK ${V}（commit ${SDK.sdk.commit}）。线格式尺寸由 static_assert 约束；五块板级目标与 POSIX 均在 CI 中构建（尺寸分级：run ${SDK.ci.budget_run}，覆盖率下限 ${SDK.ci.coverage_floor_pct}%）。`,
+    note: `文档对应 PECS v${V} / SDK ${V}（commit ${SDK.sdk.commit}；来源 ${ECOSYSTEM_STATUS.sdk.source_commit.slice(0, 7)}，清单 ${ECOSYSTEM_STATUS.sdk.manifest_sha256.slice(0, 12)}…，核验于 ${ECOSYSTEM_STATUS.sdk.verified}）。线格式尺寸由 static_assert 约束；五块板级目标与 POSIX 均在 CI 中构建（尺寸分级：run ${SDK.ci.budget_run}，覆盖率下限 ${SDK.ci.coverage_floor_pct}%）。`,
   },
   footer: {
     tagline:

@@ -13,13 +13,17 @@
  * committed too, so site builds and CI checks never need an SDK checkout;
  * `npm run sync:sdk:from-sdk` re-imports the SDK file when it is available.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC_COPY = resolve(ROOT, "public/web-manifest.json");
 const DEFAULT_OUT = resolve(ROOT, "src/content/generated/sdk-manifest.ts");
+const STATUS_FILE = resolve(ROOT, "src/content/ecosystem-status.json");
+const STATUS_SCHEMA = "popopx-ecosystem-status/1";
 
 const REQUIRED_BOARDS = ["esp32s3", "stm32f407", "stm32h563", "nrf52840", "rp2040"];
 const TIERS = ["minimal", "recommended", "full"];
@@ -181,6 +185,19 @@ function validate(manifest) {
     }
   }
 
+  const vocabulary = manifest.transport_status_vocabulary;
+  assert(isObject(vocabulary), "transport_status_vocabulary must be an object", errors);
+  if (isObject(vocabulary)) {
+    assert(
+      Object.keys(vocabulary).sort().join(",") === [...STATUSES].sort().join(","),
+      `transport_status_vocabulary must contain exactly ${STATUSES.join(", ")}`,
+      errors,
+    );
+    for (const status of STATUSES) {
+      assert(isText(vocabulary[status]), `transport_status_vocabulary.${status} must be a non-empty string`, errors);
+    }
+  }
+
   const transports = manifest.transports;
   assert(Array.isArray(transports), "transports must be an array", errors);
   if (Array.isArray(transports)) {
@@ -195,6 +212,11 @@ function validate(manifest) {
       ids.add(entry.id);
       assert(isObject(entry.label) && isText(entry.label.en) && isText(entry.label.zh), `transport ${entry.id ?? "?"} needs en and zh labels`, errors);
       assert(isObject(entry.note) && isText(entry.note.en) && isText(entry.note.zh), `transport ${entry.id ?? "?"} needs en and zh notes`, errors);
+      assert(
+        Array.isArray(entry.evidence) && entry.evidence.length > 0 && entry.evidence.every(isText),
+        `transport ${entry.id ?? "?"} needs a non-empty evidence path list`,
+        errors,
+      );
       assert(STATUSES.includes(entry.status), `transport ${entry.id ?? "?"} has unknown status`, errors);
     }
     assert(transports.some((entry) => entry?.status === "reference"), "transports need at least one reference entry", errors);
@@ -210,6 +232,9 @@ function validate(manifest) {
     if (isObject(product)) {
       assert(release.to === product.version, "release.to must equal product.version", errors);
       assert(release.from === product.previous_version, "release.from must equal product.previous_version", errors);
+    }
+    if (isObject(ci)) {
+      assert(release.commit === ci.measured_sdk_commit, "release.commit must equal ci.measured_sdk_commit", errors);
     }
     assert(release.wire_format_unchanged === true, "release.wire_format_unchanged must be true for a security-closure release", errors);
     assert(
@@ -244,6 +269,8 @@ function normalize(manifest) {
   for (const status of STATUSES) {
     statusLabels[status] = { en: manifest.transport_status_labels[status].en, zh: manifest.transport_status_labels[status].zh };
   }
+  const statusVocabulary = {};
+  for (const status of STATUSES) statusVocabulary[status] = manifest.transport_status_vocabulary[status];
   return {
     schema: manifest.schema,
     sdk: {
@@ -310,11 +337,13 @@ function normalize(manifest) {
     },
     transports: {
       status_labels: statusLabels,
+      status_vocabulary: statusVocabulary,
       entries: manifest.transports.map((entry) => ({
         id: entry.id,
         label: { en: entry.label.en, zh: entry.label.zh },
         status: entry.status,
         note: { en: entry.note.en, zh: entry.note.zh },
+        evidence: [...entry.evidence],
       })),
     },
     release: {
@@ -328,10 +357,96 @@ function normalize(manifest) {
   };
 }
 
+function sha256(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function runGit(root, args, label) {
+  try {
+    return execFileSync("git", ["-C", root, ...args], { encoding: "buffer", maxBuffer: 16 * 1024 * 1024 });
+  } catch (error) {
+    fail(`${label ?? `git ${args.join(" ")}`} failed: ${error.message}`);
+  }
+}
+
+/**
+ * Import-time provenance: the manifest must be committed at HEAD, and HEAD must
+ * be a real git checkout. The returned SHA and SHA-256 are what the status file
+ * records; `--check --manifest` re-measures both.
+ */
+function readProvenance(manifestPath, bytes) {
+  let realFile;
+  try {
+    realFile = realpathSync(manifestPath);
+  } catch (error) {
+    fail(`cannot resolve ${manifestPath}: ${error.message}`);
+  }
+  const root = runGit(dirname(realFile), ["rev-parse", "--show-toplevel"], "git rev-parse --show-toplevel").toString("utf8").trim();
+  const realRoot = realpathSync(root);
+  const rel = relative(realRoot, realFile).split(sep).join("/");
+  const commit = runGit(realRoot, ["rev-parse", "HEAD"], "git rev-parse HEAD").toString("utf8").trim();
+  let committed;
+  try {
+    committed = execFileSync("git", ["-C", realRoot, "show", `HEAD:${rel}`], { maxBuffer: 16 * 1024 * 1024 });
+  } catch {
+    fail(`${rel} is not tracked at ${commit.slice(0, 7)} in ${realRoot}`);
+  }
+  if (!committed.equals(bytes)) {
+    fail(`${rel} differs from ${commit.slice(0, 7)}; commit the regenerated manifest before importing`);
+  }
+  return { root: realRoot, path: rel, commit, sha256: sha256(bytes) };
+}
+
+function readStatus() {
+  let raw;
+  try {
+    raw = readFileSync(STATUS_FILE, "utf8");
+  } catch {
+    fail(`${relative(ROOT, STATUS_FILE)} is missing; run \`npm run sync:sdk:from-sdk\``);
+  }
+  let status;
+  try {
+    status = JSON.parse(raw);
+  } catch (error) {
+    fail(`${relative(ROOT, STATUS_FILE)} is not valid JSON: ${error.message}`);
+  }
+  const problems = [];
+  assert(isObject(status), "ecosystem status must be a JSON object", problems);
+  if (isObject(status)) {
+    assert(status.schema === STATUS_SCHEMA, `ecosystem status schema must be ${STATUS_SCHEMA}`, problems);
+    const sdk = status.sdk;
+    assert(isObject(sdk), "ecosystem status needs an sdk object", problems);
+    if (isObject(sdk)) {
+      assert(/^\d+\.\d+\.\d+$/.test(sdk.version ?? ""), "ecosystem status sdk.version must look like N.N.N", problems);
+      assert(/^[0-9a-f]{7,40}$/.test(sdk.release_commit ?? ""), "ecosystem status sdk.release_commit must be a git SHA", problems);
+      assert(/^[0-9a-f]{40}$/.test(sdk.source_commit ?? ""), "ecosystem status sdk.source_commit must be a full 40-hex git SHA", problems);
+      assert(/^[0-9a-f]{64}$/.test(sdk.manifest_sha256 ?? ""), "ecosystem status sdk.manifest_sha256 must be a SHA-256", problems);
+      assert(/^\d{4}-\d{2}-\d{2}$/.test(sdk.verified ?? ""), "ecosystem status sdk.verified must be an ISO date", problems);
+    }
+  }
+  if (problems.length) fail(`ecosystem status validation failed:\n  - ${problems.join("\n  - ")}`);
+  return status;
+}
+
+function assertStatusMatches(status, manifest, bytes) {
+  const sdk = status.sdk;
+  if (sdk.version !== manifest.product.version) {
+    fail(`ecosystem status records SDK ${sdk.version}, manifest says ${manifest.product.version}; re-run \`npm run sync:sdk:from-sdk\``);
+  }
+  if (sdk.release_commit !== manifest.release.commit) {
+    fail(`ecosystem status records release ${sdk.release_commit}, manifest says ${manifest.release.commit}; re-run \`npm run sync:sdk:from-sdk\``);
+  }
+  const actual = sha256(bytes);
+  if (sdk.manifest_sha256 !== actual) {
+    fail(`ecosystem status records manifest ${sdk.manifest_sha256.slice(0, 12)}…, actual ${actual.slice(0, 12)}…; re-run \`npm run sync:sdk:from-sdk\``);
+  }
+}
+
 function render(manifest) {
   const data = JSON.stringify(normalize(manifest), null, 2);
   return `// Generated by scripts/sync-from-sdk.mjs — do not edit by hand.
 // Source: public/web-manifest.json (${manifest.schema}, SDK ${manifest.product.version}).
+// Provenance: src/content/ecosystem-status.json — verify with \`npm run sync:sdk:check\`.
 // Regenerate with \`npm run sync:sdk\`; verify freshness with \`npm run sync:sdk:check\`.
 
 export const SDK_MANIFEST = ${data} as const;
@@ -354,16 +469,16 @@ const opts = parseArgs(process.argv.slice(2));
 const importing = opts.manifest !== null;
 const source = importing ? opts.manifest : PUBLIC_COPY;
 
-let raw;
+let bytes;
 try {
-  raw = readFileSync(source, "utf8");
+  bytes = readFileSync(source);
 } catch {
   fail(`cannot read manifest at ${relative(ROOT, source)} (run \`npm run sync:sdk:from-sdk\` to import it)`);
 }
 
 let manifest;
 try {
-  manifest = JSON.parse(raw);
+  manifest = JSON.parse(bytes.toString("utf8"));
 } catch (error) {
   fail(`manifest is not valid JSON: ${error.message}`);
 }
@@ -376,17 +491,30 @@ if (errors.length) {
 const output = render(manifest);
 
 if (opts.check) {
+  // Layer 1 (offline): the committed status file agrees with the committed copy.
+  const status = readStatus();
+  assertStatusMatches(status, manifest, bytes);
+
+  // Layer 2 (with an SDK checkout): HEAD and bytes are exactly what was imported.
   if (importing) {
-    let publicRaw = "";
+    const provenance = readProvenance(source, bytes);
+    if (provenance.commit !== status.sdk.source_commit) {
+      fail(
+        `upstream HEAD is ${provenance.commit.slice(0, 7)}, ecosystem status records ${status.sdk.source_commit.slice(0, 7)}; re-run \`npm run sync:sdk:from-sdk\``,
+      );
+    }
+    let publicBytes;
     try {
-      publicRaw = readFileSync(PUBLIC_COPY, "utf8");
+      publicBytes = readFileSync(PUBLIC_COPY);
     } catch {
       fail(`${relative(ROOT, PUBLIC_COPY)} is missing; run \`npm run sync:sdk\``);
     }
-    if (publicRaw !== raw) {
+    if (!publicBytes.equals(bytes)) {
       fail(`${relative(ROOT, PUBLIC_COPY)} differs from ${relative(ROOT, source)}; run \`npm run sync:sdk\``);
     }
   }
+
+  // Derivation: the committed TS module is exactly what this manifest renders to.
   let current = "";
   try {
     current = readFileSync(opts.out, "utf8");
@@ -396,20 +524,65 @@ if (opts.check) {
   if (current !== output) {
     fail(`${relative(ROOT, opts.out)} is stale; run \`npm run sync:sdk\``);
   }
-  console.log(`sync-from-sdk: ${relative(ROOT, opts.out)} is up to date (SDK ${manifest.product.version}).`);
+  console.log(
+    `sync-from-sdk: ${relative(ROOT, opts.out)} is up to date (SDK ${manifest.product.version}, source ${status.sdk.source_commit.slice(0, 7)}, manifest ${status.sdk.manifest_sha256.slice(0, 12)}…).`,
+  );
   process.exit(0);
 }
 
+const provenance = importing ? readProvenance(source, bytes) : null;
+
 if (importing) {
+  const releaseCommit = manifest.release.commit;
+  try {
+    execFileSync("git", ["-C", provenance.root, "cat-file", "-e", `${releaseCommit}^{commit}`], { stdio: "ignore" });
+  } catch {
+    fail(`release commit ${releaseCommit} does not exist in ${provenance.root}`);
+  }
+  try {
+    execFileSync("git", ["-C", provenance.root, "merge-base", "--is-ancestor", releaseCommit, provenance.commit], { stdio: "ignore" });
+  } catch {
+    fail(`release commit ${releaseCommit} is not an ancestor of ${provenance.commit.slice(0, 7)}`);
+  }
+
+  const status = {
+    schema: STATUS_SCHEMA,
+    sdk: {
+      version: manifest.product.version,
+      release_commit: releaseCommit,
+      source_commit: provenance.commit,
+      manifest_sha256: provenance.sha256,
+      verified: new Date().toISOString().slice(0, 10),
+    },
+  };
+
+  mkdirSync(dirname(STATUS_FILE), { recursive: true });
+  writeFileSync(STATUS_FILE, `${JSON.stringify(status, null, 2)}\n`);
   mkdirSync(dirname(PUBLIC_COPY), { recursive: true });
-  writeFileSync(PUBLIC_COPY, raw);
+  writeFileSync(PUBLIC_COPY, bytes);
+  mkdirSync(dirname(opts.out), { recursive: true });
+  writeFileSync(opts.out, output);
+
+  const boardLabels = REQUIRED_BOARDS.map((id) => manifest.boards[id].label).join(", ");
+  console.log(
+    `sync-from-sdk: imported ${provenance.path} at ${provenance.commit.slice(0, 7)} ` +
+      `(release ${releaseCommit}, manifest ${provenance.sha256.slice(0, 12)}…) — SDK ${manifest.product.version}, ` +
+      `${REQUIRED_BOARDS.length} board budgets (${boardLabels}), ${manifest.transports.length} transports, ` +
+      `${manifest.release.highlights_en.length} release highlights.`,
+  );
+  console.log(
+    `sync-from-sdk: wrote ${relative(ROOT, PUBLIC_COPY)}, ${relative(ROOT, STATUS_FILE)} and ${relative(ROOT, opts.out)}.`,
+  );
+  process.exit(0);
 }
+
+// Plain regeneration: never move the recorded provenance, only prove it still matches.
+assertStatusMatches(readStatus(), manifest, bytes);
 mkdirSync(dirname(opts.out), { recursive: true });
 writeFileSync(opts.out, output);
 const boardLabels = REQUIRED_BOARDS.map((id) => manifest.boards[id].label).join(", ");
 console.log(
-  `sync-from-sdk: wrote ${relative(ROOT, opts.out)}` +
-    (importing ? ` and ${relative(ROOT, PUBLIC_COPY)}` : "") +
-    ` — SDK ${manifest.product.version}, ${REQUIRED_BOARDS.length} board budgets (${boardLabels}), ` +
+  `sync-from-sdk: wrote ${relative(ROOT, opts.out)} — SDK ${manifest.product.version}, ` +
+    `${REQUIRED_BOARDS.length} board budgets (${boardLabels}), ` +
     `${manifest.transports.length} transports, ${manifest.release.highlights_en.length} release highlights.`,
 );

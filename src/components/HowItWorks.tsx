@@ -10,6 +10,8 @@ const TONES: Record<ModeId, { line: string; text: string; soft: string }> = {
   d2d: { line: "#f5c97a", text: "#f5c97a", soft: "rgba(245,201,122,0.09)" },
 };
 
+const TRANSPORT_STATUS_ORDER: TransportStatus[] = ["reference", "contract", "custom"];
+
 const TRANSPORT_TONES: Record<TransportStatus, { color: string; borderColor: string; background: string }> = {
   reference: {
     color: "#7ef0bd",
@@ -333,11 +335,39 @@ export function HowItWorks() {
                       >
                         {SDK_MANIFEST.transports.status_labels[entry.status][locale]}
                       </span>
-                      <span className="text-[11.5px] leading-relaxed text-white/48">{entry.note[locale]}</span>
+                      <div className="min-w-0">
+                        <span className="block text-[11.5px] leading-relaxed text-white/48">{entry.note[locale]}</span>
+                        <span
+                          lang="en"
+                          className="mt-1 block truncate font-mono text-[9px] leading-relaxed text-white/25"
+                          title={entry.evidence.join(" · ")}
+                        >
+                          {entry.evidence.join(" · ")}
+                        </span>
+                      </div>
                     </li>
                   );
                 })}
               </ul>
+            </div>
+            <div className="mt-4 grid gap-2 md:grid-cols-3">
+              {TRANSPORT_STATUS_ORDER.map((status) => {
+                const tone = TRANSPORT_TONES[status];
+                return (
+                  <div
+                    key={status}
+                    className="rounded-xl border px-3.5 py-3"
+                    style={{ borderColor: tone.borderColor, background: tone.background }}
+                  >
+                    <div className="font-mono text-[9.5px] uppercase tracking-[0.12em]" style={{ color: tone.color }}>
+                      {SDK_MANIFEST.transports.status_labels[status][locale]}
+                    </div>
+                    <p lang="en" className="mt-1.5 text-[10.5px] leading-relaxed text-white/45">
+                      {SDK_MANIFEST.transports.status_vocabulary[status]}
+                    </p>
+                  </div>
+                );
+              })}
             </div>
             <p className="mt-3 px-1 text-[11px] leading-relaxed text-white/28">{h.transportFootnote}</p>
           </div>

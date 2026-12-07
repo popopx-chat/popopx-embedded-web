@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useSite } from "../i18n";
 import type { TierCopy } from "../content/types";
 import { SDK_MANIFEST } from "../content/generated/sdk-manifest";
+import ECOSYSTEM_STATUS from "../content/ecosystem-status.json";
 import { ArrowRight, Check, Cpu, LayersIcon, Zap } from "./Icons";
 import { Reveal, RichText, SectionHeading } from "./ui";
 
@@ -153,6 +154,11 @@ export function Pecs() {
                   <Check size={11} />
                   {p.releaseUnchanged}
                 </span>
+                <p className="mt-2 break-all font-mono text-[9px] leading-relaxed text-white/30">
+                  {p.releaseVerifiedLabel} {ECOSYSTEM_STATUS.sdk.verified} · {p.releaseSourceLabel}{" "}
+                  {ECOSYSTEM_STATUS.sdk.source_commit.slice(0, 7)} · {p.releaseHashLabel}{" "}
+                  {ECOSYSTEM_STATUS.sdk.manifest_sha256.slice(0, 12)}…
+                </p>
               </div>
               <div>
                 <div className="mono-label !text-[9px]">{p.releaseHighlightsLabel}</div>

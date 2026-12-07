@@ -6,11 +6,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && node scripts/sync-from-sdk.mjs --check && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "sync:sdk": "node scripts/sync-from-sdk.mjs",
     "sync:sdk:check": "node scripts/sync-from-sdk.mjs --check",
+    "sync:sdk:verify": "node scripts/sync-from-sdk.mjs --manifest ../popopx-embedded/generated/web-manifest.json --check",
     "sync:sdk:from-sdk": "node scripts/sync-from-sdk.mjs --manifest ../popopx-embedded/generated/web-manifest.json"
   },
   "dependencies": {

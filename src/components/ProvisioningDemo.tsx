@@ -5,6 +5,7 @@ import type {
   ArtifactTabId,
   AuthScopeId,
   DemoChipId,
+  DisclosureGroupId,
   ProvisioningCopy,
 } from "../content/types";
 import { CodeBlock, CopyButton } from "./Code";
@@ -28,6 +29,36 @@ type CheckState = keyof ProvisioningCopy["checkState"];
 type Phase = keyof ProvisioningCopy["status"];
 type Checks = Record<CheckName, CheckState>;
 type CommandState = "waiting" | "idle" | "pass" | "tampered" | "revoked";
+
+const DISCLOSURE_TONES: Record<
+  DisclosureGroupId,
+  { color: string; borderColor: string; background: string; marker: ReactNode }
+> = {
+  crypto: {
+    color: "#7ef0bd",
+    borderColor: "rgba(126,240,189,0.22)",
+    background: "rgba(126,240,189,0.04)",
+    marker: <CheckCircle size={10} className="mt-[3px] shrink-0 text-signal-400/70" />,
+  },
+  wire: {
+    color: "#b6b3ff",
+    borderColor: "rgba(125,122,255,0.25)",
+    background: "rgba(125,122,255,0.05)",
+    marker: <CheckCircle size={10} className="mt-[3px] shrink-0 text-brand-300/70" />,
+  },
+  simulated: {
+    color: "#f5c97a",
+    borderColor: "rgba(245,201,122,0.15)",
+    background: "rgba(245,201,122,0.035)",
+    marker: <span className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-amber-200/60" />,
+  },
+  boundary: {
+    color: "rgba(255,255,255,0.55)",
+    borderColor: "rgba(255,255,255,0.10)",
+    background: "rgba(255,255,255,0.02)",
+    marker: <Info size={10} className="mt-[2px] shrink-0 text-white/35" />,
+  },
+};
 type Bytes = Uint8Array<ArrayBuffer>;
 
 const OFFER_LEN = 121;
@@ -894,32 +925,28 @@ export function ProvisioningDemo() {
           {p.disclosureTitle}
         </div>
         <div className="mt-2.5 grid gap-2 md:grid-cols-2">
-          <div className="rounded-xl border border-signal-500/20 bg-signal-500/[0.04] px-3.5 py-3">
-            <div className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-signal-300/80">
-              {locale === "zh" ? "真实执行" : "Real"}
-            </div>
-            <ul className="mt-1.5 space-y-1">
-              {p.disclosedReal.map((item) => (
-                <li key={item} className="flex items-start gap-1.5 text-[10.5px] leading-relaxed text-white/45">
-                  <CheckCircle size={10} className="mt-[3px] shrink-0 text-signal-400/70" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="rounded-xl border border-amber-300/15 bg-amber-300/[0.035] px-3.5 py-3">
-            <div className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-amber-200/70">
-              {locale === "zh" ? "模拟" : "Simulated"}
-            </div>
-            <ul className="mt-1.5 space-y-1">
-              {p.disclosedSimulated.map((item) => (
-                <li key={item} className="flex items-start gap-1.5 text-[10.5px] leading-relaxed text-white/45">
-                  <span className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-amber-200/60" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          {p.disclosureGroups.map((group) => {
+            const tone = DISCLOSURE_TONES[group.id];
+            return (
+              <div
+                key={group.id}
+                className="rounded-xl border px-3.5 py-3"
+                style={{ borderColor: tone.borderColor, background: tone.background }}
+              >
+                <div className="font-mono text-[8.5px] uppercase tracking-[0.14em]" style={{ color: tone.color }}>
+                  {group.title}
+                </div>
+                <ul className="mt-1.5 space-y-1">
+                  {group.items.map((item) => (
+                    <li key={item} className="flex items-start gap-1.5 text-[10.5px] leading-relaxed text-white/45">
+                      {tone.marker}
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
         </div>
       </div>
 
